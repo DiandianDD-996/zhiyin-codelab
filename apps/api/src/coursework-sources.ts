@@ -124,7 +124,7 @@ export class CourseGitAdapter {
       }
       return JSON.parse(Buffer.concat(chunks).toString("utf8"));
     } catch (error) {
-      if ((error as any).statusCode) throw error;
+      if ((error as { statusCode?: number }).statusCode) throw error;
       courseFail(
         "REPOSITORY_NETWORK_ERROR",
         "仓库网络异常，可按原提交重试或改用上传",
@@ -308,7 +308,7 @@ export class CourseGitAdapter {
       signal,
     );
     const commits = Array.isArray(data.commits)
-      ? data.commits.slice(0, 100).map((c: any) => ({
+      ? data.commits.slice(0, 100).map((c: { sha?: string; commit?: { author?: { name?: string }; message?: string }; author?: { id?: number | string; name?: string }; message?: string; parents?: unknown[] }) => ({
           sha: c.sha,
           author: c.commit?.author?.name ?? c.author?.name ?? "未知作者",
           message: String(c.commit?.message ?? c.message ?? "").slice(0, 1000),
@@ -335,7 +335,7 @@ export class CourseGitAdapter {
       changedFiles: Array.isArray(data.files)
         ? data.files
             .slice(0, 200)
-            .map((f: any) => f.filename ?? f.path)
+            .map((f: { filename?: string; path?: string }) => f.filename ?? f.path)
             .filter(
               (p: unknown) =>
                 typeof p === "string" &&
@@ -353,7 +353,7 @@ export class CourseGitAdapter {
 export async function courseGitConnection(
   db: DB,
   owner: string,
-  source: any,
+  source: { provider: "github" | "gitee"; connectionId?: string | null },
   vault?: CourseVault,
 ) {
   if (!source.connectionId) return new CourseGitAdapter(source.provider);
@@ -372,9 +372,9 @@ export async function courseGitConnection(
 }
 export async function courseContributionEvidence(
   git: CourseGitAdapter,
-  source: any,
+  source: { provider: "github" | "gitee"; owner: string; name: string; commit: string },
   base: string,
-  members: any[],
+  members: Array<{ userId: string; name?: string; gitIdentities?: Array<{ provider: string; provider_user_id: string }> }>,
 ) {
   const evidence = await git.compare(
     source.owner,
@@ -382,10 +382,19 @@ export async function courseContributionEvidence(
     base,
     source.commit,
   );
+  type ComparedCommit = {
+    sha: unknown;
+    author: string;
+    message: string;
+    verifiedIdentity: boolean;
+    providerUserId: string | null;
+    merge: boolean;
+  };
+  const commits: ComparedCommit[] = evidence.commits;
   if (!evidence.ancestryConfirmed)
     return {
       ...evidence,
-      commits: evidence.commits.map((c: any) => ({
+      commits: commits.map((c) => ({
         ...c,
         verifiedIdentity: false,
       })),
@@ -394,10 +403,10 @@ export async function courseContributionEvidence(
     };
   return {
     ...evidence,
-    commits: evidence.commits.map((commit: any) => {
+    commits: commits.map((commit) => {
       const member = members.find((m) =>
         m.gitIdentities?.some(
-          (i: any) =>
+          (i) =>
             i.provider === source.provider &&
             i.provider_user_id === commit.providerUserId,
         ),
@@ -413,10 +422,10 @@ export async function courseContributionEvidence(
 }
 export async function persistCourseSnapshot(
   db: DB,
-  job: any,
+  job: { id: string; owner_id: string },
   files: Record<string, string>,
-  omitted: any[],
-  source: any,
+  omitted: Array<{ path: string; reason: string }>,
+  source: Record<string, unknown>,
 ) {
   const manifest = Object.keys(files)
     .sort()
@@ -508,12 +517,12 @@ export async function courseImportTick(
   } catch (error) {
     await db.query(
       "UPDATE course_imports SET status='failed',failure_code=$2,finished_at=clock_timestamp() WHERE id=$1 AND status IN ('fetching','validating')",
-      [job.id, (error as any).code ?? "IMPORT_FAILED"],
+      [job.id, (error as { code?: string }).code ?? "IMPORT_FAILED"],
     );
   }
   return true;
 }
-export async function courseUploadedFiles(input: any) {
+export async function courseUploadedFiles(input: { type: string; zipBase64?: string; files?: Array<{ path: string; content: string }> }) {
   if (input.type === "zip") {
     if (!input.zipBase64 || !/^[A-Za-z0-9+/]*={0,2}$/.test(input.zipBase64))
       courseFail("ZIP_INVALID", "ZIP 编码无效");
