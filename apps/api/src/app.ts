@@ -1,4 +1,4 @@
-import Fastify from "fastify";
+import Fastify, { type FastifyServerOptions } from "fastify";
 import cookie from "@fastify/cookie";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
@@ -12,7 +12,12 @@ import {
   type CheckResult,
 } from "@codelab/contracts";
 import type { DB } from "./db.js";
-import { digest, token, verifyPassword, hashPassword } from "./auth.js";
+import {
+  digest,
+  token,
+  hashPasswordAsync,
+  verifyPasswordConstantTimeAsync,
+} from "./auth.js";
 import { templateZip, templateVersion } from "./template.js";
 import { validateZip } from "./zip.js";
 import { readFile } from "node:fs/promises";
@@ -28,7 +33,32 @@ import { registerV2Routes } from "./routes-v2.js";
 import { registerSourceProjects } from './source-projects.js';
 import { createUserModelService, registerUserModelRoutes, type UserModelService } from './user-model-settings.js';
 import { enforceTeacherTrialRequest } from './teacher-trial-policy.js';
+export const LOGGER_REDACT_PATHS = [
+  "req.headers.cookie",
+  "req.headers.authorization",
+  'req.headers["x-csrf-token"]',
+  "res.headers['set-cookie']",
+  "*.password",
+  "*.apiKey",
+  "*.credential",
+  "*.token",
+  "*.access_token",
+];
+
+export function createRedactedLoggerOptions(
+  level = process.env.LOG_LEVEL ?? "info",
+): FastifyServerOptions["logger"] {
+  return {
+    level,
+    redact: {
+      paths: LOGGER_REDACT_PATHS,
+      censor: "[Redacted]",
+    },
+  };
+}
+
 export interface Config {
+  logger?: FastifyServerOptions["logger"];
   teacherTrial?: boolean;
   sessionCookieName?: string;
   coursework?: {enabled?:boolean;background?:boolean};
@@ -60,7 +90,10 @@ export async function createApp(db: DB, config: Config) {
     throw new Error('SESSION_COOKIE_NAME_INVALID');
   if (config.teacherTrial && (config.executionApproved || config.userModels || config.sourceProvider || config.packs?.length || config.evidenceReader || config.approvedFingerprint))
     throw new Error('TEACHER_TRIAL_CAPABILITIES_MUST_BE_DISABLED');
-  const app = Fastify({ logger: false, bodyLimit: 11 * 1024 * 1024 });
+  const app = Fastify({
+    logger: config.logger ?? false,
+    bodyLimit: 11 * 1024 * 1024,
+  });
   await app.register(cookie);
   await app.register(multipart, {
     limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0, parts: 1 },
@@ -111,7 +144,7 @@ export async function createApp(db: DB, config: Config) {
           requestId: req.id,
         },
       });
-      if (status >= 500) app.log.error(e);
+      if (status >= 500) req.log.error(e);
       return;
     }
     reply.code(status).send({
@@ -122,7 +155,7 @@ export async function createApp(db: DB, config: Config) {
             ? e.message
             : "请求无效",
     });
-    if (status >= 500) app.log.error(e);
+    if (status >= 500) req.log.error(e);
   });
   app.decorateRequest("user", null);
   app.decorateRequest("session", null);
@@ -238,8 +271,11 @@ export async function createApp(db: DB, config: Config) {
           body.email.toLowerCase(),
         ])
       ).rows[0];
-      if (!u || !verifyPassword(body.password, u.password_hash))
-        problem(401, "账号或密码错误");
+      const verified = await verifyPasswordConstantTimeAsync(
+        body.password,
+        u?.password_hash,
+      );
+      if (!u || !verified) problem(401, "账号或密码错误");
       const sid = token(),
         csrf = token();
       await db.query(
@@ -336,24 +372,32 @@ export async function createApp(db: DB, config: Config) {
       })
       .parse(req.body);
     const student = randomUUID();
-    await db.transaction(async (tx) => {
-      if (
-        (
-          await tx.query("SELECT 1 FROM users WHERE email=$1", [
-            b.email.toLowerCase(),
-          ])
-        ).rows.length
-      )
+    const passwordHash = await hashPasswordAsync(b.password);
+    try {
+      await db.transaction(async (tx) => {
+        if (
+          (
+            await tx.query("SELECT 1 FROM users WHERE email=$1", [
+              b.email.toLowerCase(),
+            ])
+          ).rows.length
+        )
+          problem(409, "账号已存在");
+        await tx.query("INSERT INTO users VALUES($1,$2,$3,$4,$5)", [
+          student,
+          b.email.toLowerCase(),
+          b.name,
+          "student",
+          passwordHash,
+        ]);
+        await tx.query("INSERT INTO memberships VALUES($1,$2)", [id, student]);
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === "23505") {
         problem(409, "账号已存在");
-      await tx.query("INSERT INTO users VALUES($1,$2,$3,$4,$5)", [
-        student,
-        b.email.toLowerCase(),
-        b.name,
-        "student",
-        hashPassword(b.password),
-      ]);
-      await tx.query("INSERT INTO memberships VALUES($1,$2)", [id, student]);
-    });
+      }
+      throw error;
+    }
     return { id: student };
   });
   app.get("/api/v1/tasks", async (req) => {

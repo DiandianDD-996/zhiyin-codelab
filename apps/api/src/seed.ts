@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { postgres, migrate, type DB } from "./db.js";
-import { hashPassword } from "./auth.js";
+import { hashPasswordAsync } from "./auth.js";
 import { defaultCriteria } from "@codelab/contracts";
 export async function seed(db: DB, password: string) {
   if (password.length < 12)
@@ -11,6 +11,7 @@ export async function seed(db: DB, password: string) {
       student = randomUUID(),
       classId = randomUUID(),
       task = randomUUID();
+    const passwordHash = await hashPasswordAsync(password);
     for (const [id, email, name, role] of [
       [teacher, "teacher@codelab.local", "示例教师", "teacher"],
       [student, "student@codelab.local", "示例学生", "student"],
@@ -20,7 +21,7 @@ export async function seed(db: DB, password: string) {
         email,
         name,
         role,
-        hashPassword(password),
+        passwordHash,
       ]);
     await tx.query("INSERT INTO classes VALUES($1,$2,$3)", [
       classId,

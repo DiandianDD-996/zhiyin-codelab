@@ -6,13 +6,13 @@ x-app: &app
   environment: &env
     DATABASE_URL: postgres://codelab:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/codelab
     APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+    BUSINESS_API_VERSION: ${BUSINESS_API_VERSION:-2}
     COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    LOG_LEVEL: ${LOG_LEVEL:-info}
     EXECUTION_APPROVED: ${EXECUTION_APPROVED:-false}
-    RUNNER_URL: ${RUNNER_URL:-http://127.0.0.1:3200}
+    CODELAB_V2_RUNTIME_FILE: ${CODELAB_V2_RUNTIME_FILE:-}
+    RUNNER_URL: ${RUNNER_URL:-http://127.0.0.1:13200}
     RUNNER_TOKEN: ${RUNNER_TOKEN:-}
-    MODEL_BASE_URL: ${MODEL_BASE_URL:-}
-    MODEL_NAME: ${MODEL_NAME:-}
-    MODEL_API_KEY: ${MODEL_API_KEY:-}
     SEED_PASSWORD: ${SEED_PASSWORD:?Set SEED_PASSWORD}
   volumes:
     - evidence:/app/.data
@@ -39,6 +39,11 @@ services:
     command: [pnpm, exec, tsx, apps/api/src/seed.ts]
   api:
     <<: *app
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     depends_on:
       init:
         condition: service_completed_successfully
@@ -48,12 +53,14 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.web
     ports: ["127.0.0.1:8080:80"]
-    depends_on: [api]
+    depends_on:
+      api:
+        condition: service_healthy
     restart: unless-stopped
   worker:
     <<: *app
     profiles: [execution]
-    command: [pnpm, exec, tsx, apps/api/src/worker.ts]
+    command: [pnpm, exec, tsx, apps/api/src/worker-v2.ts]
     depends_on:
       init:
         condition: service_completed_successfully
