@@ -64,6 +64,9 @@ export async function enqueueCourseAnalysis(
     fail("MODEL_CONSENT_REQUIRED", "提交人尚未授权向此模型发送代码", 409);
   const id = randomUUID();
   await db.transaction(async (tx) => {
+    // Fixed lock order 41724 -> 41729 aligns with user-model-settings to prevent
+    // concurrent key deletion/mutation while a coursework analysis is enqueued.
+    await tx.query("SELECT pg_advisory_xact_lock(41724)");
     await tx.query("SELECT pg_advisory_xact_lock(41729)");
     if (
       (
@@ -190,7 +193,12 @@ export function courseHelpPolicyDiagnostic(raw: unknown, allowCode = false) {
       /\b(?:function|class|return|import|export|const|let|var)\s+/i,
     ],
     ["arrow", /=>/],
-    ["code-punctuation", /[{};]/],
+    // Detect actual code blocks / statement terminators rather than penalizing
+    // benign prose punctuation (such as an occasional ASCII semicolon between Chinese clauses).
+    [
+      "code-punctuation",
+      /(?:\{[^{}]*[:=;()\[\]][^{}]*\}|\{\s*\}|[)\]"']\s*;|[A-Za-z0-9_$]\s*;\s*(?:$|[\r\n]|(?=[A-Za-z_$}\]])))/,
+    ],
     ["pseudocode-label", /伪代码|pseudocode/i],
   ];
   return courseReportTextFields(raw).flatMap(([field, value]) =>
@@ -202,27 +210,57 @@ export function courseHelpPolicyDiagnostic(raw: unknown, allowCode = false) {
       : [],
   );
 }
+
+export function parseCourseworkConcurrency(
+  raw: string | number | undefined = process.env.COURSEWORK_ANALYSIS_CONCURRENCY,
+  fallback = 1,
+): number {
+  if (raw === undefined || raw === "") return fallback;
+  const parsed = typeof raw === "number" ? raw : Number.parseInt(raw, 10);
+  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
+  return Math.min(16, parsed);
+}
+
+export interface CourseAnalysisTickOptions {
+  maxConcurrency?: number;
+}
+
 export async function courseAnalysisTick(
   db: DB,
   resolve: SourceProviderResolver | undefined,
   shutdown: AbortSignal,
+  options: CourseAnalysisTickOptions = {},
 ) {
+  const maxConcurrency = parseCourseworkConcurrency(
+    options.maxConcurrency ?? process.env.COURSEWORK_ANALYSIS_CONCURRENCY,
+    1,
+  );
   await db.query(
     "UPDATE course_analyses SET status='failed',failure_code='ANALYSIS_INTERRUPTED',finished_at=clock_timestamp() WHERE status='running' AND started_at<clock_timestamp()-interval '3 minutes'",
   );
   const job = await db.transaction(async (tx) => {
     await tx.query("SELECT pg_advisory_xact_lock(41729)");
-    if (
+    const runningCount = Number(
       (
         await tx.query(
-          "SELECT id FROM course_analyses WHERE status='running' LIMIT 1",
+          "SELECT count(*)::int AS n FROM course_analyses WHERE status='running'",
         )
-      ).rows.length
-    )
-      return null;
+      ).rows[0].n,
+    );
+    if (runningCount >= maxConcurrency) return null;
+    // Allow distinct accounts to run in parallel up to maxConcurrency while
+    // keeping each individual billing_user_id strictly serialized.
     const row = (
       await tx.query(
-        "SELECT * FROM course_analyses WHERE status='queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED",
+        `SELECT q.* FROM course_analyses q
+         WHERE q.status='queued'
+           AND NOT EXISTS (
+             SELECT 1 FROM course_analyses r
+             WHERE r.billing_user_id=q.billing_user_id AND r.status='running'
+           )
+         ORDER BY q.created_at
+         LIMIT 1
+         FOR UPDATE SKIP LOCKED`,
       )
     ).rows[0];
     if (row)

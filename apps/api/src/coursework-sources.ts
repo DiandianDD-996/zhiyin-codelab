@@ -183,11 +183,19 @@ export class CourseGitAdapter {
         "REPOSITORY_TOO_LARGE",
         "仓库文件清单超限，请缩小仓库或改为文件上传",
       );
-    const result: { path: string; content: string }[] = [],
+    const candidates: Array<{ path: string; sha: string }> = [],
       omitted: { path: string; reason: string }[] = [];
     for (const file of tree.tree) {
       if (file.type === "tree") continue;
-      courseworkPath.parse(file.path);
+      const excluded = excludedCoursePath(String(file.path ?? ""));
+      if (excluded) {
+        omitted.push({ path: String(file.path ?? ""), reason: excluded });
+        continue;
+      }
+      if (!courseworkPath.safeParse(file.path).success) {
+        omitted.push({ path: String(file.path ?? ""), reason: "路径格式不支持，未读取内容" });
+        continue;
+      }
       if (
         scope.length &&
         !scope.some((p) => file.path === p || file.path.startsWith(p + "/"))
@@ -196,43 +204,89 @@ export class CourseGitAdapter {
         continue;
       }
       const reason =
-        excludedCoursePath(file.path) ??
-        (file.mode === "120000" || file.type === "commit"
+        file.mode === "120000" || file.type === "commit"
           ? "符号链接或子模块未获取"
           : file.size > 524288
             ? "单文件超限"
-            : null);
+            : null;
       if (reason) {
         omitted.push({ path: file.path, reason });
         continue;
       }
-      if (result.length >= 200)
+      if (candidates.length >= 200)
         courseFail(
           "REPOSITORY_TOO_LARGE",
           "源码文件超过 200，请改用局部文件上传",
         );
       if (!/^[a-f0-9]{40,64}$/i.test(file.sha))
         courseFail("REPOSITORY_COMMIT_INVALID", "文件标识无效");
-      const blob = await this.json(`${repo}/git/blobs/${file.sha}`, signal);
-      if (
-        blob.encoding !== "base64" ||
-        typeof blob.content !== "string" ||
-        blob.content.length > 750000
-      )
-        courseFail("REPOSITORY_CONTENT_INVALID", "文件编码或大小无效");
-      const buffer = Buffer.from(blob.content, "base64");
-      let content: string;
-      try {
-        content = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
-      } catch {
-        omitted.push({ path: file.path, reason: "不是 UTF-8 文本" });
-        continue;
-      }
-      if (content.startsWith("version https://git-lfs.github.com/spec/")) {
-        omitted.push({ path: file.path, reason: "Git LFS 未获取" });
-        continue;
-      }
-      result.push({ path: file.path, content });
+      candidates.push({ path: file.path, sha: file.sha });
+    }
+    // GitHub unauthenticated REST API allows only 60 requests/hour per IP.
+    // Fail fast before burning quota on doomed sequential/concurrent blob fetches.
+    if (this.provider === "github" && !this.token && candidates.length > 45) {
+      courseFail(
+        "REPOSITORY_AUTH_REQUIRED",
+        `未授权公开 GitHub 仓库待读取文件达 ${candidates.length} 个，超过匿名配额安全阈值（45），请绑定个人只读授权或改用 ZIP/文件夹上传`,
+        409,
+      );
+    }
+    const fetchController = new AbortController();
+    const combinedSignal = signal
+      ? AbortSignal.any([signal, fetchController.signal])
+      : fetchController.signal;
+    const fetched: Array<{ path: string; content: string } | { omitted: { path: string; reason: string } }> =
+      new Array(candidates.length);
+    const concurrency = Math.min(6, Math.max(1, candidates.length));
+    let cursor = 0;
+    let firstError: unknown;
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (true) {
+          if (firstError !== undefined || combinedSignal.aborted) return;
+          const idx = cursor++;
+          if (idx >= candidates.length) return;
+          const file = candidates[idx];
+          try {
+            const blob = await this.json(
+              `${repo}/git/blobs/${file.sha}`,
+              combinedSignal,
+            );
+            if (
+              blob.encoding !== "base64" ||
+              typeof blob.content !== "string" ||
+              blob.content.length > 750000
+            )
+              courseFail("REPOSITORY_CONTENT_INVALID", "文件编码或大小无效");
+            const buffer = Buffer.from(blob.content, "base64");
+            let content: string;
+            try {
+              content = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+            } catch {
+              fetched[idx] = { omitted: { path: file.path, reason: "不是 UTF-8 文本" } };
+              continue;
+            }
+            if (content.startsWith("version https://git-lfs.github.com/spec/")) {
+              fetched[idx] = { omitted: { path: file.path, reason: "Git LFS 未获取" } };
+              continue;
+            }
+            fetched[idx] = { path: file.path, content };
+          } catch (error) {
+            if (firstError === undefined) {
+              firstError = error;
+              fetchController.abort();
+            }
+            return;
+          }
+        }
+      }),
+    );
+    if (firstError !== undefined) throw firstError;
+    const result: { path: string; content: string }[] = [];
+    for (const item of fetched) {
+      if (!item) continue;
+      if ("omitted" in item) omitted.push(item.omitted);
+      else result.push(item);
     }
     const normalized = normalizeCourseFiles(result);
     return {
