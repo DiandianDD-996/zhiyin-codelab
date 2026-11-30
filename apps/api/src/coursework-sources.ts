@@ -124,7 +124,7 @@ export class CourseGitAdapter {
       }
       return JSON.parse(Buffer.concat(chunks).toString("utf8"));
     } catch (error) {
-      if ((error as any).statusCode) throw error;
+      if ((error as { statusCode?: number }).statusCode) throw error;
       courseFail(
         "REPOSITORY_NETWORK_ERROR",
         "仓库网络异常，可按原提交重试或改用上传",
@@ -183,11 +183,19 @@ export class CourseGitAdapter {
         "REPOSITORY_TOO_LARGE",
         "仓库文件清单超限，请缩小仓库或改为文件上传",
       );
-    const result: { path: string; content: string }[] = [],
+    const candidates: Array<{ path: string; sha: string }> = [],
       omitted: { path: string; reason: string }[] = [];
     for (const file of tree.tree) {
       if (file.type === "tree") continue;
-      courseworkPath.parse(file.path);
+      const excluded = excludedCoursePath(String(file.path ?? ""));
+      if (excluded) {
+        omitted.push({ path: String(file.path ?? ""), reason: excluded });
+        continue;
+      }
+      if (!courseworkPath.safeParse(file.path).success) {
+        omitted.push({ path: String(file.path ?? ""), reason: "路径格式不支持，未读取内容" });
+        continue;
+      }
       if (
         scope.length &&
         !scope.some((p) => file.path === p || file.path.startsWith(p + "/"))
@@ -196,43 +204,89 @@ export class CourseGitAdapter {
         continue;
       }
       const reason =
-        excludedCoursePath(file.path) ??
-        (file.mode === "120000" || file.type === "commit"
+        file.mode === "120000" || file.type === "commit"
           ? "符号链接或子模块未获取"
           : file.size > 524288
             ? "单文件超限"
-            : null);
+            : null;
       if (reason) {
         omitted.push({ path: file.path, reason });
         continue;
       }
-      if (result.length >= 200)
+      if (candidates.length >= 200)
         courseFail(
           "REPOSITORY_TOO_LARGE",
           "源码文件超过 200，请改用局部文件上传",
         );
       if (!/^[a-f0-9]{40,64}$/i.test(file.sha))
         courseFail("REPOSITORY_COMMIT_INVALID", "文件标识无效");
-      const blob = await this.json(`${repo}/git/blobs/${file.sha}`, signal);
-      if (
-        blob.encoding !== "base64" ||
-        typeof blob.content !== "string" ||
-        blob.content.length > 750000
-      )
-        courseFail("REPOSITORY_CONTENT_INVALID", "文件编码或大小无效");
-      const buffer = Buffer.from(blob.content, "base64");
-      let content: string;
-      try {
-        content = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
-      } catch {
-        omitted.push({ path: file.path, reason: "不是 UTF-8 文本" });
-        continue;
-      }
-      if (content.startsWith("version https://git-lfs.github.com/spec/")) {
-        omitted.push({ path: file.path, reason: "Git LFS 未获取" });
-        continue;
-      }
-      result.push({ path: file.path, content });
+      candidates.push({ path: file.path, sha: file.sha });
+    }
+    // GitHub unauthenticated REST API allows only 60 requests/hour per IP.
+    // Fail fast before burning quota on doomed sequential/concurrent blob fetches.
+    if (this.provider === "github" && !this.token && candidates.length > 45) {
+      courseFail(
+        "REPOSITORY_AUTH_REQUIRED",
+        `未授权公开 GitHub 仓库待读取文件达 ${candidates.length} 个，超过匿名配额安全阈值（45），请绑定个人只读授权或改用 ZIP/文件夹上传`,
+        409,
+      );
+    }
+    const fetchController = new AbortController();
+    const combinedSignal = signal
+      ? AbortSignal.any([signal, fetchController.signal])
+      : fetchController.signal;
+    const fetched: Array<{ path: string; content: string } | { omitted: { path: string; reason: string } }> =
+      new Array(candidates.length);
+    const concurrency = Math.min(6, Math.max(1, candidates.length));
+    let cursor = 0;
+    let firstError: unknown;
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (true) {
+          if (firstError !== undefined || combinedSignal.aborted) return;
+          const idx = cursor++;
+          if (idx >= candidates.length) return;
+          const file = candidates[idx];
+          try {
+            const blob = await this.json(
+              `${repo}/git/blobs/${file.sha}`,
+              combinedSignal,
+            );
+            if (
+              blob.encoding !== "base64" ||
+              typeof blob.content !== "string" ||
+              blob.content.length > 750000
+            )
+              courseFail("REPOSITORY_CONTENT_INVALID", "文件编码或大小无效");
+            const buffer = Buffer.from(blob.content, "base64");
+            let content: string;
+            try {
+              content = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+            } catch {
+              fetched[idx] = { omitted: { path: file.path, reason: "不是 UTF-8 文本" } };
+              continue;
+            }
+            if (content.startsWith("version https://git-lfs.github.com/spec/")) {
+              fetched[idx] = { omitted: { path: file.path, reason: "Git LFS 未获取" } };
+              continue;
+            }
+            fetched[idx] = { path: file.path, content };
+          } catch (error) {
+            if (firstError === undefined) {
+              firstError = error;
+              fetchController.abort();
+            }
+            return;
+          }
+        }
+      }),
+    );
+    if (firstError !== undefined) throw firstError;
+    const result: { path: string; content: string }[] = [];
+    for (const item of fetched) {
+      if (!item) continue;
+      if ("omitted" in item) omitted.push(item.omitted);
+      else result.push(item);
     }
     const normalized = normalizeCourseFiles(result);
     return {
@@ -254,7 +308,7 @@ export class CourseGitAdapter {
       signal,
     );
     const commits = Array.isArray(data.commits)
-      ? data.commits.slice(0, 100).map((c: any) => ({
+      ? data.commits.slice(0, 100).map((c: { sha?: string; commit?: { author?: { name?: string }; message?: string }; author?: { id?: number | string; name?: string }; message?: string; parents?: unknown[] }) => ({
           sha: c.sha,
           author: c.commit?.author?.name ?? c.author?.name ?? "未知作者",
           message: String(c.commit?.message ?? c.message ?? "").slice(0, 1000),
@@ -281,7 +335,7 @@ export class CourseGitAdapter {
       changedFiles: Array.isArray(data.files)
         ? data.files
             .slice(0, 200)
-            .map((f: any) => f.filename ?? f.path)
+            .map((f: { filename?: string; path?: string }) => f.filename ?? f.path)
             .filter(
               (p: unknown) =>
                 typeof p === "string" &&
@@ -299,7 +353,7 @@ export class CourseGitAdapter {
 export async function courseGitConnection(
   db: DB,
   owner: string,
-  source: any,
+  source: { provider: "github" | "gitee"; connectionId?: string | null },
   vault?: CourseVault,
 ) {
   if (!source.connectionId) return new CourseGitAdapter(source.provider);
@@ -318,9 +372,9 @@ export async function courseGitConnection(
 }
 export async function courseContributionEvidence(
   git: CourseGitAdapter,
-  source: any,
+  source: { provider: "github" | "gitee"; owner: string; name: string; commit: string },
   base: string,
-  members: any[],
+  members: Array<{ userId: string; name?: string; gitIdentities?: Array<{ provider: string; provider_user_id: string }> }>,
 ) {
   const evidence = await git.compare(
     source.owner,
@@ -328,10 +382,19 @@ export async function courseContributionEvidence(
     base,
     source.commit,
   );
+  type ComparedCommit = {
+    sha: unknown;
+    author: string;
+    message: string;
+    verifiedIdentity: boolean;
+    providerUserId: string | null;
+    merge: boolean;
+  };
+  const commits: ComparedCommit[] = evidence.commits;
   if (!evidence.ancestryConfirmed)
     return {
       ...evidence,
-      commits: evidence.commits.map((c: any) => ({
+      commits: commits.map((c) => ({
         ...c,
         verifiedIdentity: false,
       })),
@@ -340,10 +403,10 @@ export async function courseContributionEvidence(
     };
   return {
     ...evidence,
-    commits: evidence.commits.map((commit: any) => {
+    commits: commits.map((commit) => {
       const member = members.find((m) =>
         m.gitIdentities?.some(
-          (i: any) =>
+          (i) =>
             i.provider === source.provider &&
             i.provider_user_id === commit.providerUserId,
         ),
@@ -359,10 +422,10 @@ export async function courseContributionEvidence(
 }
 export async function persistCourseSnapshot(
   db: DB,
-  job: any,
+  job: { id: string; owner_id: string },
   files: Record<string, string>,
-  omitted: any[],
-  source: any,
+  omitted: Array<{ path: string; reason: string }>,
+  source: Record<string, unknown>,
 ) {
   const manifest = Object.keys(files)
     .sort()
@@ -454,12 +517,12 @@ export async function courseImportTick(
   } catch (error) {
     await db.query(
       "UPDATE course_imports SET status='failed',failure_code=$2,finished_at=clock_timestamp() WHERE id=$1 AND status IN ('fetching','validating')",
-      [job.id, (error as any).code ?? "IMPORT_FAILED"],
+      [job.id, (error as { code?: string }).code ?? "IMPORT_FAILED"],
     );
   }
   return true;
 }
-export async function courseUploadedFiles(input: any) {
+export async function courseUploadedFiles(input: { type: string; zipBase64?: string; files?: Array<{ path: string; content: string }> }) {
   if (input.type === "zip") {
     if (!input.zipBase64 || !/^[A-Za-z0-9+/]*={0,2}$/.test(input.zipBase64))
       courseFail("ZIP_INVALID", "ZIP 编码无效");

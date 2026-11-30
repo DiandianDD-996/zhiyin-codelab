@@ -1,4 +1,4 @@
-import Fastify from "fastify";
+import Fastify, { type FastifyRequest, type FastifyServerOptions } from "fastify";
 import cookie from "@fastify/cookie";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
@@ -12,7 +12,12 @@ import {
   type CheckResult,
 } from "@codelab/contracts";
 import type { DB } from "./db.js";
-import { digest, token, verifyPassword, hashPassword } from "./auth.js";
+import {
+  digest,
+  token,
+  hashPasswordAsync,
+  verifyPasswordConstantTimeAsync,
+} from "./auth.js";
 import { templateZip, templateVersion } from "./template.js";
 import { validateZip } from "./zip.js";
 import { readFile } from "node:fs/promises";
@@ -28,7 +33,32 @@ import { registerV2Routes } from "./routes-v2.js";
 import { registerSourceProjects } from './source-projects.js';
 import { createUserModelService, registerUserModelRoutes, type UserModelService } from './user-model-settings.js';
 import { enforceTeacherTrialRequest } from './teacher-trial-policy.js';
+export const LOGGER_REDACT_PATHS = [
+  "req.headers.cookie",
+  "req.headers.authorization",
+  'req.headers["x-csrf-token"]',
+  "res.headers['set-cookie']",
+  "*.password",
+  "*.apiKey",
+  "*.credential",
+  "*.token",
+  "*.access_token",
+];
+
+export function createRedactedLoggerOptions(
+  level = process.env.LOG_LEVEL ?? "info",
+): FastifyServerOptions["logger"] {
+  return {
+    level,
+    redact: {
+      paths: LOGGER_REDACT_PATHS,
+      censor: "[Redacted]",
+    },
+  };
+}
+
 export interface Config {
+  logger?: FastifyServerOptions["logger"];
   teacherTrial?: boolean;
   sessionCookieName?: string;
   coursework?: {enabled?:boolean;background?:boolean};
@@ -50,7 +80,7 @@ export interface Config {
 }
 const uuid = z.string().uuid();
 const requestId = z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/);
-const json = (v: any) => JSON.stringify(v);
+const json = (v: unknown) => JSON.stringify(v);
 export function problem(status: number, message: string): never {
   throw Object.assign(new Error(message), { statusCode: status });
 }
@@ -60,7 +90,10 @@ export async function createApp(db: DB, config: Config) {
     throw new Error('SESSION_COOKIE_NAME_INVALID');
   if (config.teacherTrial && (config.executionApproved || config.userModels || config.sourceProvider || config.packs?.length || config.evidenceReader || config.approvedFingerprint))
     throw new Error('TEACHER_TRIAL_CAPABILITIES_MUST_BE_DISABLED');
-  const app = Fastify({ logger: false, bodyLimit: 11 * 1024 * 1024 });
+  const app = Fastify({
+    logger: config.logger ?? false,
+    bodyLimit: 11 * 1024 * 1024,
+  });
   await app.register(cookie);
   await app.register(multipart, {
     limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0, parts: 1 },
@@ -71,7 +104,7 @@ export async function createApp(db: DB, config: Config) {
   await app.register(rateLimit, {
     max: (request) => request.method === "GET" ? 240 : 100,
     keyGenerator: (request) => {
-      const accountId = (request as any).user?.id;
+      const accountId = request.user?.id;
       if (accountId)
         return `account:${accountId}:${request.method === "GET" ? "read" : "write"}`;
       return `${request.ip}:${request.method === "GET" ? "read" : "write"}`;
@@ -80,10 +113,10 @@ export async function createApp(db: DB, config: Config) {
   });
   app.setErrorHandler((e, req, reply) => {
     const status =
-      e instanceof z.ZodError ? 400 : ((e as any).statusCode ?? 500);
+      e instanceof z.ZodError ? 400 : ((e as { statusCode?: number }).statusCode ?? 500);
     if (
       req.url.startsWith("/api/v2/") ||
-      (e as any).code === "CLIENT_UPGRADE_REQUIRED"
+      (e as { code?: string }).code === "CLIENT_UPGRADE_REQUIRED"
     ) {
       const codes: Record<number, string> = {
         400: "INVALID_REQUEST",
@@ -99,7 +132,7 @@ export async function createApp(db: DB, config: Config) {
           code:
             status >= 500 && status !== 503
               ? "INTERNAL_ERROR"
-              : ((e as any).code ?? codes[status] ?? "INVALID_REQUEST"),
+              : ((e as { code?: string }).code ?? codes[status] ?? "INVALID_REQUEST"),
           message:
             status >= 500 && status !== 503
               ? "服务暂时不可用，请稍后重试"
@@ -111,7 +144,7 @@ export async function createApp(db: DB, config: Config) {
           requestId: req.id,
         },
       });
-      if (status >= 500) app.log.error(e);
+      if (status >= 500) req.log.error(e);
       return;
     }
     reply.code(status).send({
@@ -122,7 +155,7 @@ export async function createApp(db: DB, config: Config) {
             ? e.message
             : "请求无效",
     });
-    if (status >= 500) app.log.error(e);
+    if (status >= 500) req.log.error(e);
   });
   app.decorateRequest("user", null);
   app.decorateRequest("session", null);
@@ -148,13 +181,13 @@ export async function createApp(db: DB, config: Config) {
       )
     ).rows[0];
     if (!session) problem(401, "登录已过期");
-    (req as any).user = {
+    req.user = {
       id: session.user_id,
       email: session.email,
       name: session.name,
       role: session.role,
     };
-    (req as any).session = session;
+    req.session = session;
     if (
       !["GET", "HEAD"].includes(req.method) &&
       req.headers["x-csrf-token"] !== session.csrf
@@ -174,12 +207,12 @@ export async function createApp(db: DB, config: Config) {
   if (config.teacherTrial) app.addHook('preValidation', async req => {
     enforceTeacherTrialRequest({ method: req.method, url: req.url, body: req.body });
   });
-  const user = (req: any) => req.user;
-  const teacher = (req: any) => {
+  const user = (req: FastifyRequest) => { if (!req.user) problem(401, "请先登录"); return req.user; };
+  const teacher = (req: FastifyRequest) => {
     if (user(req).role !== "teacher") problem(403, "仅教师可操作");
     return user(req);
   };
-  async function taskAccess(req: any, id: string) {
+  async function taskAccess(req: FastifyRequest, id: string) {
     uuid.parse(id);
     if((await db.query('SELECT task_id FROM course_tasks WHERE task_id=$1',[id])).rows.length) problem(409,'此任务请从课程作业入口打开');
     const t = (
@@ -203,7 +236,7 @@ export async function createApp(db: DB, config: Config) {
       problem(404, "任务不存在");
     return t;
   }
-  async function runAccess(req: any, id: string) {
+  async function runAccess(req: FastifyRequest, id: string) {
     uuid.parse(id);
     const r = (
       await db.query(
@@ -238,8 +271,11 @@ export async function createApp(db: DB, config: Config) {
           body.email.toLowerCase(),
         ])
       ).rows[0];
-      if (!u || !verifyPassword(body.password, u.password_hash))
-        problem(401, "账号或密码错误");
+      const verified = await verifyPasswordConstantTimeAsync(
+        body.password,
+        u?.password_hash,
+      );
+      if (!u || !verified) problem(401, "账号或密码错误");
       const sid = token(),
         csrf = token();
       await db.query(
@@ -261,14 +297,14 @@ export async function createApp(db: DB, config: Config) {
   );
   app.get("/api/v1/session", async (req) => ({
     user: user(req),
-    csrf: (req as any).session.csrf,
+    csrf: req.session!.csrf,
     executionApproved: config.executionApproved,
     businessVersion: config.businessVersion ?? 1,
     ...(config.teacherTrial ? { workspace: 'teacher-trial' } : {}),
   }));
   app.post("/api/v1/session/logout", async (req, reply) => {
     await db.query("DELETE FROM sessions WHERE id=$1", [
-      (req as any).session.id,
+      req.session!.id,
     ]);
     reply.clearCookie(sessionCookieName, { path: "/" });
     return { ok: true };
@@ -306,7 +342,7 @@ export async function createApp(db: DB, config: Config) {
     });
   });
   app.get('/api/v1/classes/:id/students', async req => {
-    const owner = teacher(req), id = uuid.parse((req.params as any).id);
+    const owner = teacher(req), id = uuid.parse(String((req.params as { id?: unknown }).id ?? ""));
     if (!(await db.query('SELECT 1 FROM classes WHERE id=$1 AND teacher_id=$2',[id,owner.id])).rows.length)
       problem(404,'班级不存在');
     const query = z.object({after:z.string().uuid().optional(),email:z.string().email().max(200).optional()}).parse(req.query);
@@ -318,7 +354,7 @@ export async function createApp(db: DB, config: Config) {
   });
   app.post("/api/v1/classes/:id/students", async (req) => {
     teacher(req);
-    const id = uuid.parse((req.params as any).id);
+    const id = uuid.parse(String((req.params as { id?: unknown }).id ?? ""));
     if (
       !(
         await db.query("SELECT 1 FROM classes WHERE id=$1 AND teacher_id=$2", [
@@ -336,24 +372,32 @@ export async function createApp(db: DB, config: Config) {
       })
       .parse(req.body);
     const student = randomUUID();
-    await db.transaction(async (tx) => {
-      if (
-        (
-          await tx.query("SELECT 1 FROM users WHERE email=$1", [
-            b.email.toLowerCase(),
-          ])
-        ).rows.length
-      )
+    const passwordHash = await hashPasswordAsync(b.password);
+    try {
+      await db.transaction(async (tx) => {
+        if (
+          (
+            await tx.query("SELECT 1 FROM users WHERE email=$1", [
+              b.email.toLowerCase(),
+            ])
+          ).rows.length
+        )
+          problem(409, "账号已存在");
+        await tx.query("INSERT INTO users VALUES($1,$2,$3,$4,$5)", [
+          student,
+          b.email.toLowerCase(),
+          b.name,
+          "student",
+          passwordHash,
+        ]);
+        await tx.query("INSERT INTO memberships VALUES($1,$2)", [id, student]);
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === "23505") {
         problem(409, "账号已存在");
-      await tx.query("INSERT INTO users VALUES($1,$2,$3,$4,$5)", [
-        student,
-        b.email.toLowerCase(),
-        b.name,
-        "student",
-        hashPassword(b.password),
-      ]);
-      await tx.query("INSERT INTO memberships VALUES($1,$2)", [id, student]);
-    });
+      }
+      throw error;
+    }
     return { id: student };
   });
   app.get("/api/v1/tasks", async (req) => {
@@ -393,7 +437,7 @@ export async function createApp(db: DB, config: Config) {
     return { id };
   });
   app.get("/api/v1/tasks/:id", async (req) => {
-    const task = await taskAccess(req, (req.params as any).id);
+    const task = await taskAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     return {
       ...task,
       rules: (
@@ -406,7 +450,7 @@ export async function createApp(db: DB, config: Config) {
   });
   app.post("/api/v1/tasks/:id/rules", async (req) => {
     teacher(req);
-    const t = await taskAccess(req, (req.params as any).id);
+    const t = await taskAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     const b = taskSchema.parse({
       ...(req.body as object),
       title: t.title,
@@ -433,7 +477,7 @@ export async function createApp(db: DB, config: Config) {
     });
   });
   app.get("/api/v1/tasks/:id/template", async (req, reply) => {
-    await taskAccess(req, (req.params as any).id);
+    await taskAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     reply
       .type("application/zip")
       .header(
@@ -443,7 +487,7 @@ export async function createApp(db: DB, config: Config) {
     return templateZip();
   });
   app.post("/api/v1/tasks/:id/submissions", async (req, reply) => {
-    const t = await taskAccess(req, (req.params as any).id);
+    const t = await taskAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     if (user(req).role !== "student") problem(403, "请使用学生账号提交");
     const key = requestId.parse(req.headers["idempotency-key"]);
     const data = await req.file();
@@ -495,7 +539,7 @@ export async function createApp(db: DB, config: Config) {
     });
   });
   app.get("/api/v1/tasks/:id/submissions", async (req) => {
-    const t = await taskAccess(req, (req.params as any).id);
+    const t = await taskAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     return {
       items: (
         await db.query(
@@ -506,7 +550,7 @@ export async function createApp(db: DB, config: Config) {
     };
   });
   app.post("/api/v1/submissions/:id/runs", async (req) => {
-    const id = uuid.parse((req.params as any).id),
+    const id = uuid.parse(String((req.params as { id?: unknown }).id ?? "")),
       key = requestId.parse(req.headers["idempotency-key"]);
     const s = (
       await db.query(
@@ -566,7 +610,7 @@ export async function createApp(db: DB, config: Config) {
     });
   });
   app.post("/api/v1/runs/:id/cancel", async (req) => {
-    const r = await runAccess(req, (req.params as any).id);
+    const r = await runAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     const updated = (
       await db.query(
         "UPDATE runs SET status='cancelled',finished_at=now() WHERE id=$1 AND status='queued' RETURNING id",
@@ -577,7 +621,7 @@ export async function createApp(db: DB, config: Config) {
     return { ok: true };
   });
   app.get("/api/v1/runs/:id", async (req) => {
-    const r = await runAccess(req, (req.params as any).id);
+    const r = await runAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     if (user(req).role === "student") {
       const published = (
         await db.query("SELECT snapshot FROM reports WHERE run_id=$1", [r.id])
@@ -596,7 +640,7 @@ export async function createApp(db: DB, config: Config) {
     return r;
   });
   app.get("/api/v1/runs/:id/evidence/:evidenceId", async (req, reply) => {
-    const r = await runAccess(req, (req.params as any).id);
+    const r = await runAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     let evidence = r.evidence;
     if (user(req).role === "student") {
       const report = (
@@ -606,7 +650,7 @@ export async function createApp(db: DB, config: Config) {
       evidence = report.snapshot.evidence;
     }
     const e = evidence.find(
-      (e: any) => e.id === (req.params as any).evidenceId,
+      (e: { id: string; png?: string }) => e.id === String((req.params as { evidenceId?: unknown }).evidenceId ?? ""),
     );
     if (!e) problem(404, "证据不存在");
     if (e.kind === "screenshot" && e.file) {
@@ -629,7 +673,7 @@ export async function createApp(db: DB, config: Config) {
   });
   app.put("/api/v1/runs/:id/review", async (req) => {
     teacher(req);
-    const r = await runAccess(req, (req.params as any).id);
+    const r = await runAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     const b = reviewSchema.parse(req.body);
     return db.transaction(async (tx) => {
       const current = (
@@ -637,10 +681,10 @@ export async function createApp(db: DB, config: Config) {
       ).rows[0];
       if (current.status !== "review" || current.revision !== b.revision)
         problem(409, "草稿已变化或已发布，请刷新");
-      const criterion = r.criteria.find((c: any) => c.id === b.criterionId);
+      const criterion = r.criteria.find((c: { id: string }) => c.id === b.criterionId);
       if (!criterion || b.feedback.criterionId !== b.criterionId)
         problem(400, "条目不存在");
-      const ids = new Set(current.evidence.map((e: any) => e.id));
+      const ids = new Set(current.evidence.map((e: { id: string }) => e.id));
       if (b.feedback.evidenceIds.some((id) => !ids.has(id)))
         problem(400, "引用不属于当前运行");
       const results: CheckResult[] = current.results;
@@ -651,7 +695,7 @@ export async function createApp(db: DB, config: Config) {
           b.manualStatus;
       }
       const feedback = current.feedback
-        .filter((x: any) => x.criterionId !== b.criterionId)
+        .filter((x: { criterionId: string }) => x.criterionId !== b.criterionId)
         .concat(b.feedback);
       const reviewed = [...new Set([...current.reviewed, b.criterionId])];
       await tx.query(
@@ -667,7 +711,7 @@ export async function createApp(db: DB, config: Config) {
   });
   app.post("/api/v1/runs/:id/publish", async (req) => {
     teacher(req);
-    const r = await runAccess(req, (req.params as any).id);
+    const r = await runAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     const b = z.object({ revision: z.number().int() }).parse(req.body);
     return db.transaction(async (tx) => {
       await tx.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [
@@ -684,7 +728,7 @@ export async function createApp(db: DB, config: Config) {
       }
       if (c.status !== "review" || c.revision !== b.revision)
         problem(409, "草稿版本已变化，请刷新后复核");
-      if (r.criteria.some((x: any) => !c.reviewed.includes(x.id)))
+      if (r.criteria.some((x: { id: string }) => !c.reviewed.includes(x.id)))
         problem(409, "请逐条确认后再发布");
       const latest = (
         await tx.query(
@@ -712,7 +756,7 @@ export async function createApp(db: DB, config: Config) {
         criteria: r.criteria,
         results: c.results,
         feedback: c.feedback,
-        evidence: c.evidence.map(({ png, ...e }: any) => e),
+        evidence: c.evidence.map(({ png, ...e }: { png?: string; [k: string]: unknown }) => e),
         modelStatus: c.model_status,
         publishedAt: new Date().toISOString(),
       };
@@ -750,7 +794,7 @@ export async function createApp(db: DB, config: Config) {
   });
   app.get("/api/v1/tasks/:id/summary", async (req) => {
     teacher(req);
-    const t = await taskAccess(req, (req.params as any).id);
+    const t = await taskAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     const rows = (
       await db.query(
         "SELECT r.status,r.outcome,r.results FROM runs r JOIN submissions s ON s.id=r.submission_id WHERE s.task_id=$1 AND r.contract_version=1",
@@ -776,14 +820,14 @@ export async function createApp(db: DB, config: Config) {
   });
   app.get("/api/v1/tasks/:id/export", async (req, reply) => {
     teacher(req);
-    const t = await taskAccess(req, (req.params as any).id);
+    const t = await taskAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     const rows = (
       await db.query(
         "SELECT u.name,s.id,r.status,r.outcome,r.created_at FROM runs r JOIN submissions s ON s.id=r.submission_id JOIN users u ON u.id=s.user_id WHERE s.task_id=$1 AND r.contract_version=1 ORDER BY r.created_at",
         [t.id],
       )
     ).rows;
-    const escape = (s: any) =>
+    const escape = (s: unknown) =>
       '"' +
       String(s ?? "")
         .replace(/^[=+@-]/, "'$&")
@@ -804,7 +848,7 @@ export async function createApp(db: DB, config: Config) {
     );
   });
   app.get("/api/v1/runs/:id/events", async (req, reply) => {
-    const r = await runAccess(req, (req.params as any).id);
+    const r = await runAccess(req, String((req.params as { id?: unknown }).id ?? ""));
     const cursor = Number(req.headers["last-event-id"] ?? 0);
     if (!Number.isSafeInteger(cursor) || cursor < 0)
       problem(400, "事件游标无效");

@@ -1,5 +1,5 @@
 import { postgres } from "./db.js";
-import { createApp } from "./app.js";
+import { createApp, createRedactedLoggerOptions } from "./app.js";
 import { readApiConfig } from "./config.js";
 import { ArtifactStore } from "./artifacts-v2.js";
 import path from "node:path";
@@ -21,6 +21,7 @@ const artifacts = new ArtifactStore({
   ),
 });
 const app = await createApp(db, {
+  logger: createRedactedLoggerOptions(process.env.LOG_LEVEL ?? "info"),
   initialAnalysisMode: readInitialAnalysisModeV2(),
   storageAdmission: createStorageAdmission(artifacts.root),
   origin: config.APP_ORIGIN,

@@ -76,7 +76,8 @@ describe('task experience information hierarchy', () => {
     expect(root.tag).toBe('section');
     expect(attribute(root, 'aria-label')).toBe('课程作业');
     expect(elements(ast).filter(node => node.tag === 'main')).toHaveLength(0);
-    expect(template).toContain('函数、文件或一组连续子任务');
+    expect(template).toContain('布置任务，核对提交版本，发布本次评价。');
+    expect(template).toContain('提交本次作业，在对应版本中查看教师反馈。');
     expect(template).toContain('历史项目任务');
     expect(template).toContain(':to="`/tasks/${a.id}`"');
     expect(template).toContain('预览学生视图');

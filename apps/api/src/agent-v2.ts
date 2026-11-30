@@ -197,7 +197,6 @@ async function runAgentLoopV2(input: AgentInputV2, r: AgentStartV2) {
     AbortSignal.timeout(Math.max(1, r.deadline - Date.now())),
     ...(input.signal ? [input.signal] : []),
   ]);
-  let history: unknown[] = [];
   const baseFeedback = buildBaseFeedback(
     r.context.rule,
     r.context.baseResults,
@@ -208,10 +207,7 @@ async function runAgentLoopV2(input: AgentInputV2, r: AgentStartV2) {
   // the model from spending its deadline copying provenance.
   const modelFeedback = compactModelFeedbackV2(baseFeedback);
   let candidate: ReturnType<typeof modelFeedbackDraftSchema.parse> | undefined,
-    errorCode: string | null = null,
-    repair = false,
-    repairUsed = false;
-  let allowedCauses = new Set<string>();
+    errorCode: string | null = null;
   try {
     const row = (
       await input.db.query(
@@ -259,30 +255,36 @@ async function runAgentLoopV2(input: AgentInputV2, r: AgentStartV2) {
         applicableCriterionIds: p.applicableCriterionIds,
       })),
     };
+    type ParsedAction = z.infer<typeof actionSchema>;
+    type AgentRoute = "tool" | "repair" | "verify" | "done";
     const GraphState = Annotation.Root({
       turn: Annotation<number>(),
       done: Annotation<boolean>(),
+      route: Annotation<AgentRoute>(),
       history: Annotation<unknown[]>(),
       repair: Annotation<boolean>(),
       repairUsed: Annotation<boolean>(),
       allowedCauses: Annotation<string[]>(),
+      pendingAction: Annotation<ParsedAction | null>(),
       candidate: Annotation<ReturnType<
         typeof modelFeedbackDraftSchema.parse
       > | null>(),
     });
-    const snapshot = (turn: number, done = false) => ({
-      turn,
-      done,
-      history: [...history],
-      repair,
-      repairUsed,
-      allowedCauses: [...allowedCauses],
-      candidate: candidate ?? null,
-    });
+    const initialState = {
+      turn: 0,
+      done: false,
+      route: "tool" as AgentRoute,
+      history: [] as unknown[],
+      repair: false,
+      repairUsed: false,
+      allowedCauses: [] as string[],
+      pendingAction: null as ParsedAction | null,
+      candidate: null as ReturnType<typeof modelFeedbackDraftSchema.parse> | null,
+    };
     const saver = new AnalysisCheckpointSaverV2(input.db, input.owner, r.id);
     const config = {
       configurable: { thread_id: r.id, checkpoint_ns: "" },
-      recursionLimit: 8,
+      recursionLimit: 12,
       // Pending writes reference a persisted checkpoint through a SQL foreign key.
       // LangGraph defaults to async durability, which may run the next step before
       // that parent commit and turn a valid analysis into a 23503 degradation.
@@ -292,24 +294,19 @@ async function runAgentLoopV2(input: AgentInputV2, r: AgentStartV2) {
     // Existing attempts are diagnosed/reaped, never resumed into an uncertain external call.
     if (await saver.getTuple(config))
       throw new Error("ANALYSIS_CHECKPOINT_ALREADY_EXISTS");
+
     const graph = new StateGraph(GraphState)
       .addNode(
-        "investigate",
+        "decide",
         async (state) => {
-          const turn = state.turn;
-          history = [...state.history];
-          repair = state.repair;
-          repairUsed = state.repairUsed;
-          allowedCauses = new Set(state.allowedCauses);
-          candidate = state.candidate ?? undefined;
           signal.throwIfAborted();
-          const operationId = randomUUID(),
-            identity = {
-              db: input.db,
-              owner: input.owner,
-              analysisAttemptId: r.id,
-              operationId,
-            };
+          const operationId = randomUUID();
+          const identity = {
+            db: input.db,
+            owner: input.owner,
+            analysisAttemptId: r.id,
+            operationId,
+          };
           const operations = (
             await input.db.query(
               "SELECT state,reserved_budget,actual_usage FROM analysis_operations WHERE analysis_attempt_id=$1 AND kind LIKE 'model_%'",
@@ -325,19 +322,26 @@ async function runAgentLoopV2(input: AgentInputV2, r: AgentStartV2) {
                 : (o.reserved_budget.outputTokens ?? 0)),
             0,
           );
-          const usedInput = operations.reduce((total, operation) => total + (
-            operation.state === 'completed' && Number.isSafeInteger(operation.actual_usage?.tokens?.inputTokens)
-              ? operation.actual_usage.tokens.inputTokens
-              : (operation.reserved_budget.inputTokenUpperBound ?? 0)
-          ), 0);
+          const usedInput = operations.reduce(
+            (total, operation) =>
+              total +
+              (operation.state === "completed" &&
+              Number.isSafeInteger(operation.actual_usage?.tokens?.inputTokens)
+                ? operation.actual_usage.tokens.inputTokens
+                : (operation.reserved_budget.inputTokenUpperBound ?? 0)),
+            0,
+          );
           // The per-request cap is distinct from the attempt's total budget.
           // Unknown usage consumes its reservation; actual usage is never clipped.
-          const maxOutputTokens = Math.min(MODEL_FEEDBACK_REQUEST_OUTPUT_TOKENS, ANALYSIS_LIMITS_V2.outputTokens - usedOutput);
+          const maxOutputTokens = Math.min(
+            MODEL_FEEDBACK_REQUEST_OUTPUT_TOKENS,
+            ANALYSIS_LIMITS_V2.outputTokens - usedOutput,
+          );
           if (maxOutputTokens <= 0) throw new Error("ANALYSIS_BUDGET_EXCEEDED");
           const user = canonicalJson({
             initial,
-            history,
-            remainingModelCalls: 4 - turn,
+            history: state.history,
+            remainingModelCalls: 4 - state.turn,
             remainingWorkMs: Math.max(0, r.deadline - Date.now()),
             remainingOutputTokens: ANALYSIS_LIMITS_V2.outputTokens - usedOutput,
             maxOutputTokens,
@@ -345,11 +349,11 @@ async function runAgentLoopV2(input: AgentInputV2, r: AgentStartV2) {
           const request = { system: SYSTEM, user, maxOutputTokens };
           await reserveAnalysisOperationV2({
             ...identity,
-            kind: repair ? "model_repair" : "model_agent",
+            kind: state.repair ? "model_repair" : "model_agent",
             request,
             budget: {
               modelCalls: 1,
-              formatRepairs: repair ? 1 : 0,
+              formatRepairs: state.repair ? 1 : 0,
               inputTokenUpperBound: Buffer.byteLength(SYSTEM + user) + 128,
               outputTokens: maxOutputTokens,
             },
@@ -383,76 +387,69 @@ async function runAgentLoopV2(input: AgentInputV2, r: AgentStartV2) {
           // provider may report more than requested; do not dispatch its tool
           // action or accept its candidate after exhausting the total budget.
           const accountedOutput = response.usage?.outputTokens ?? maxOutputTokens;
-          const accountedInput = response.usage?.inputTokens ?? (Buffer.byteLength(SYSTEM + user) + 128);
-          if (usedOutput + accountedOutput > ANALYSIS_LIMITS_V2.outputTokens ||
-              usedInput + accountedInput > ANALYSIS_LIMITS_V2.inputTokenUpperBound)
-            throw new Error('ANALYSIS_BUDGET_EXCEEDED');
-          let action;
+          const accountedInput =
+            response.usage?.inputTokens ??
+            Buffer.byteLength(SYSTEM + user) + 128;
+          if (
+            usedOutput + accountedOutput > ANALYSIS_LIMITS_V2.outputTokens ||
+            usedInput + accountedInput > ANALYSIS_LIMITS_V2.inputTokenUpperBound
+          )
+            throw new Error("ANALYSIS_BUDGET_EXCEEDED");
+          let action: ParsedAction;
           try {
             action = actionSchema.parse(JSON.parse(response.content));
           } catch {
-            if (repairUsed) throw new Error("MODEL_DRAFT_INVALID");
-            repair = true;
-            repairUsed = true;
-            history.push({
-              error: "MODEL_ACTION_INVALID",
-              instruction: '上一输出不符合动作协议，请根据已有材料重写纯JSON。final的feedback每项仅含六个规定字段；causeSupport只能是direct、limited、insufficient，不能是source或manual。无证据及人工条目使用insufficient和空causeEvidenceRefs；其他引用只能原样使用实际工具返回的evidenceRef。',
-            });
-            return snapshot(turn + 1);
-          }
-          repair = false;
-          if (action.type === "final") {
-            const draft = expandModelFeedbackV2(action.feedback, baseFeedback);
-            for (const item of draft.feedback) {
-              const base = baseFeedback.find(
-                (b) => b.criterionId === item.criterionId,
-              );
-              if (
-                !base ||
-                canonicalJson([
-                  item.caseIds,
-                  item.reproductionSteps,
-                  item.observationEvidenceRefs,
-                ]) !==
-                  canonicalJson([
-                    base.caseIds,
-                    base.reproductionSteps,
-                    base.observationEvidenceRefs,
-                  ]) ||
-                !item.needsTeacherReview ||
-                item.causeEvidenceRefs.some(
-                  (ref) =>
-                    ref.scope !== "current" ||
-                    !allowedCauses.has(`${ref.manifestId}:${ref.evidenceId}`),
-                )
-              )
-                throw new Error("UNSUPPORTED_MODEL_CLAIM");
-            }
-            const { context, revision } = await analysisContextV2(
-              input.db,
-              r.execution.run_id,
-            );
-            await validateReportRevision(
-              {
-                ...revision,
-                feedback: draft.feedback,
-                teacherJudgments: [],
-                confirmations: [],
-                selectedSupplementalManifestIds:
-                  context.supplementalManifests.map((m) => m.manifestId),
-              },
-              context,
-            );
-            candidate = draft;
-            return snapshot(turn + 1, true);
-          }
-          const toolId = randomUUID(),
-            toolIdentity = {
-              db: input.db,
-              owner: input.owner,
-              analysisAttemptId: r.id,
-              operationId: toolId,
+            if (state.repairUsed) throw new Error("MODEL_DRAFT_INVALID");
+            return {
+              route: "repair" as AgentRoute,
+              pendingAction: null,
             };
+          }
+          return {
+            repair: false,
+            pendingAction: action,
+            route: (action.type === "final" ? "verify" : "tool") as AgentRoute,
+          };
+        },
+        { retryPolicy: { maxAttempts: 1 } },
+      )
+      .addNode(
+        "schedule_repair",
+        async (state) => {
+          signal.throwIfAborted();
+          return {
+            turn: state.turn + 1,
+            repair: true,
+            repairUsed: true,
+            pendingAction: null,
+            route: "tool" as AgentRoute,
+            history: [
+              ...state.history,
+              {
+                error: "MODEL_ACTION_INVALID",
+                instruction:
+                  "上一输出不符合动作协议，请根据已有材料重写纯JSON。final的feedback每项仅含六个规定字段；causeSupport只能是direct、limited、insufficient，不能是source或manual。无证据及人工条目使用insufficient和空causeEvidenceRefs；其他引用只能原样使用实际工具返回的evidenceRef。",
+              },
+            ],
+          };
+        },
+        { retryPolicy: { maxAttempts: 1 } },
+      )
+      .addNode(
+        "run_tool",
+        async (state) => {
+          signal.throwIfAborted();
+          const action = state.pendingAction;
+          if (!action || action.type !== "tool") {
+            throw new Error("MODEL_ACTION_INVALID");
+          }
+          const toolId = randomUUID();
+          const toolIdentity = {
+            db: input.db,
+            owner: input.owner,
+            analysisAttemptId: r.id,
+            operationId: toolId,
+          };
           // Even rejected arguments for an allowed tool consume its attempt budget.
           // An unknown tool is never granted an operation capability.
           const recognized = [
@@ -489,16 +486,21 @@ async function runAgentLoopV2(input: AgentInputV2, r: AgentStartV2) {
               });
             throw new Error("TOOL_ARGUMENTS_INVALID");
           }
+          const nextAllowed = new Set(state.allowedCauses);
           let result: unknown;
           if (action.name === "run_probe") {
             const args = probeCall.parse(action.args);
-            const sealed = (await input.db.query(
-              "SELECT e.actual_fingerprint FROM runs r JOIN execution_attempts e ON e.id=r.accepted_execution_attempt_id WHERE r.id=$1 AND e.base_sealed_at IS NOT NULL",
-              [r.execution.run_id],
-            )).rows[0];
+            const sealed = (
+              await input.db.query(
+                "SELECT e.actual_fingerprint FROM runs r JOIN execution_attempts e ON e.id=r.accepted_execution_attempt_id WHERE r.id=$1 AND e.base_sealed_at IS NOT NULL",
+                [r.execution.run_id],
+              )
+            ).rows[0];
             if (sealed?.actual_fingerprint?.completeness !== "complete")
               throw new Error("PROBE_BASE_ENVIRONMENT_UNKNOWN");
-            const measured = measurementFingerprintSchema.parse(sealed.actual_fingerprint.values);
+            const measured = measurementFingerprintSchema.parse(
+              sealed.actual_fingerprint.values,
+            );
             const request: RunnerProbeRequest = {
               protocolVersion: 2,
               context: r.context.baseManifest.context,
@@ -557,7 +559,7 @@ async function runAgentLoopV2(input: AgentInputV2, r: AgentStartV2) {
                   await input.artifacts.readEvidence(e),
                 ).toString("utf8"),
               });
-              allowedCauses.add(`${e.manifestId}:${e.evidenceId}`);
+              nextAllowed.add(`${e.manifestId}:${e.evidenceId}`);
             }
             result = boundedAnalysisToolResultV2(action.name, {
               state: outcome.state,
@@ -573,21 +575,99 @@ async function runAgentLoopV2(input: AgentInputV2, r: AgentStartV2) {
               call,
               artifacts: input.artifacts,
             });
-            const ref = (result as any)?.data?.evidenceRef;
+            const ref = (result as { data?: { evidenceRef?: { manifestId: string; evidenceId: string } } })?.data?.evidenceRef;
             if (call.name === "read_source_excerpt" && ref)
-              allowedCauses.add(`${ref.manifestId}:${ref.evidenceId}`);
+              nextAllowed.add(`${ref.manifestId}:${ref.evidenceId}`);
           }
-          history.push({ action, result });
-          return snapshot(turn + 1);
+          return {
+            turn: state.turn + 1,
+            repair: false,
+            pendingAction: null,
+            allowedCauses: [...nextAllowed],
+            history: [...state.history, { action, result }],
+          };
         },
         { retryPolicy: { maxAttempts: 1 } },
       )
-      .addEdge(START, "investigate")
-      .addConditionalEdges("investigate", (state) =>
-        state.done || state.turn >= 4 ? END : "investigate",
+      .addNode(
+        "verify_final",
+        async (state) => {
+          signal.throwIfAborted();
+          const action = state.pendingAction;
+          if (!action || action.type !== "final") {
+            throw new Error("MODEL_ACTION_INVALID");
+          }
+          const allowed = new Set(state.allowedCauses);
+          const draft = expandModelFeedbackV2(action.feedback, baseFeedback);
+          for (const item of draft.feedback) {
+            const base = baseFeedback.find(
+              (b) => b.criterionId === item.criterionId,
+            );
+            if (
+              !base ||
+              canonicalJson([
+                item.caseIds,
+                item.reproductionSteps,
+                item.observationEvidenceRefs,
+              ]) !==
+                canonicalJson([
+                  base.caseIds,
+                  base.reproductionSteps,
+                  base.observationEvidenceRefs,
+                ]) ||
+              !item.needsTeacherReview ||
+              item.causeEvidenceRefs.some(
+                (ref) =>
+                  ref.scope !== "current" ||
+                  !allowed.has(`${ref.manifestId}:${ref.evidenceId}`),
+              )
+            )
+              throw new Error("UNSUPPORTED_MODEL_CLAIM");
+          }
+          const { context, revision } = await analysisContextV2(
+            input.db,
+            r.execution.run_id,
+          );
+          await validateReportRevision(
+            {
+              ...revision,
+              feedback: draft.feedback,
+              teacherJudgments: [],
+              confirmations: [],
+              selectedSupplementalManifestIds:
+                context.supplementalManifests.map((m) => m.manifestId),
+            },
+            context,
+          );
+          return {
+            turn: state.turn + 1,
+            done: true,
+            route: "done" as AgentRoute,
+            pendingAction: null,
+            candidate: draft,
+          };
+        },
+        { retryPolicy: { maxAttempts: 1 } },
       )
+      .addEdge(START, "decide")
+      .addConditionalEdges("decide", (state) =>
+        state.route === "verify"
+          ? "verify_final"
+          : state.route === "repair"
+            ? "schedule_repair"
+            : "run_tool",
+      )
+      .addConditionalEdges("schedule_repair", (state) =>
+        state.turn >= 4 ? END : "decide",
+      )
+      .addConditionalEdges("run_tool", (state) =>
+        state.turn >= 4 ? END : "decide",
+      )
+      .addEdge("verify_final", END)
       .compile({ checkpointer: saver });
-    await graph.invoke(snapshot(0), config);
+
+    const finalState = await graph.invoke(initialState, config);
+    candidate = finalState.candidate ?? undefined;
     if (!candidate) errorCode = "ANALYSIS_CALL_LIMIT";
   } catch (error) {
     candidate = undefined;
