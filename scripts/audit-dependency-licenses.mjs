@@ -11,11 +11,8 @@ const root = process.cwd();
 const arguments_ = process.argv.slice(2);
 if (arguments_.length && arguments_.join(' ') !== '--fetch-missing') throw new Error('LICENSE_AUDIT_UNEXPECTED_ARGUMENT');
 const fetchMissing = arguments_.includes('--fetch-missing');
-// npm metadata for this release has no gitHead. The release tag was resolved
-// read-only; validate the manifest at that immutable commit before collecting.
-const pinnedReleaseOrigins = {
-  'drizzle-orm@0.44.7': { repository:'drizzle-team/drizzle-orm', commit:'11ff664f7fd988e4663dfa2c2622f9b7f8fda8dc', manifestPath:'drizzle-orm/package.json', tag:'0.44.7' },
-};
+// npm metadata for some releases has no gitHead; keep pinned release origins here if needed.
+const pinnedReleaseOrigins = {};
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const inventory = JSON.parse(process.platform === 'win32'
   ? execFileSync('powershell.exe', ['-NoProfile','-Command','pnpm licenses list --json'], { encoding:'utf8', windowsHide:true, timeout:60000, maxBuffer:8*1024**2 })

@@ -5,7 +5,7 @@ import { zipSync, unzipSync } from 'fflate';
 import { root } from '../apps/api/src/template.js';
 
 const rootFiles = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'vitest.config.ts',
-  'playwright.config.ts', 'playwright.v2.config.ts', 'playwright.review-recovery.config.ts', 'playwright.review-write.config.ts', 'playwright.login.config.ts', 'playwright.source.config.ts', 'playwright.source-flow.config.ts', '.dockerignore', '.gitignore', '.env.example',
+  'playwright.config.ts', 'playwright.v2.config.ts', 'playwright.coursework.config.ts', '.dockerignore', '.gitignore', '.env.example',
   'README.md', 'THIRD_PARTY_NOTICES.md', 'docs/REPRODUCE.md', 'docs/MODEL_SETUP.md', 'docs/EVALUATION.md',
   'docs/CURRENT_PLATFORM_STATUS.md', 'docs/TEACHER_TRIAL_READINESS.md',
   'docs/QUICKSTART.md', 'docs/DEPLOYMENT.md', 'docs/DATA_RETENTION.md', 'docs/EVALUATION_RECORDS.md', 'docs/IMPLEMENTATION_STATUS.md',

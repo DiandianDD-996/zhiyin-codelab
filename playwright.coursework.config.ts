@@ -1,10 +1,13 @@
 import { defineConfig } from "@playwright/test";
-const apiPort = "3327",
-  webPort = "5337",
-  origin = `http://localhost:${webPort}`;
+
+const suite = process.env.PW_SUITE === "coursework-write" ? "coursework-write" : "coursework";
+const apiPort = suite === "coursework-write" ? "3379" : "3327";
+const webPort = suite === "coursework-write" ? "5379" : "5337";
+const origin = `http://localhost:${webPort}`;
+
 export default defineConfig({
-  testDir: "./tests/e2e-coursework",
-  outputDir: "test-results/coursework",
+  testDir: suite === "coursework-write" ? "./tests/e2e-coursework-write" : "./tests/e2e-coursework",
+  outputDir: suite === "coursework-write" ? "test-results/coursework-write" : "test-results/coursework",
   workers: 1,
   timeout: 90000,
   use: {
