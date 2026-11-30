@@ -5,24 +5,15 @@ import AppCodeLab from './AppCodeLab.vue';
 import router from './router-codelab';
 import { spotlight } from './directives/spotlight';
 import { reveal } from './directives/reveal';
-import './style.css';
+// Consolidated 6-layer Glass Lab stylesheet architecture:
+// 1. tokens -> 2. legacy-base -> 3. base -> 4. components -> 5. coursework -> 6. motion
 import './styles/glass/tokens.css';
-import '../tokens.css';
-import './styles/studio.css';
-// Studio 2.0 elevation and motion layer; loaded last so it refines, never replaces, the base.
-import './styles/motion.css';
-// 雾港手稿 skin: paper grain, serif hierarchy, hairlines. Loaded last.
-import './styles/manuscript.css';
-import './styles/coursework.css';
+import './styles/glass/legacy-base.css';
 import './styles/glass/base.css';
-import './styles/glass/motion.css';
 import './styles/glass/components.css';
-import './styles/glass/legacy-skin.css';
 import './styles/glass/coursework.css';
-import './styles/glass/search.css';
-import './styles/glass/workspace-finish.css';
+import './styles/glass/motion.css';
 import { GlassLab } from './glass';
-
 
 const app = createApp(AppCodeLab);
 const pinia = createPinia();
