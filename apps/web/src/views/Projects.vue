@@ -16,8 +16,14 @@ import AnalysisProgress from '../components/AnalysisProgress.vue';
 import SourceImportCoverage from '../components/SourceImportCoverage.vue';
 import SourceEvidenceReader from '../components/SourceEvidenceReader.vue';
 import AnalysisDetailsSections from '../components/AnalysisDetailsSections.vue';
+import WorkspaceSkeleton from '../components/WorkspaceSkeleton.vue';
+import ProjectCostReceipt from '../components/projects/ProjectCostReceipt.vue';
+import ProjectEventLedger from '../components/projects/ProjectEventLedger.vue';
+import ProjectScopeCoverage from '../components/projects/ProjectScopeCoverage.vue';
+import ProjectUsageSummary from '../components/projects/ProjectUsageSummary.vue';
 import { analysisStage, analysisStages, readableHistory } from '../lib/analysis-progress';
 import { archiveSourceFolder } from '../lib/source-folder-archive';
+import { useLiveClock, useVisibilityPolling } from '../composables/useVisibilityPolling';
 import {
   sourceImportLimits,
   sourceAnalysisProfiles,
@@ -59,7 +65,6 @@ const projects = ref<SourceProjectListItem[]>([]),
   error = ref(""),
   stale = ref(false),
   selected = ref(""),
-  now = ref(Date.now()),
   drag = ref(false);
 const projectQuery = ref('');
 const filteredProjects = computed(() => projects.value.filter(item =>
@@ -126,9 +131,7 @@ function closeAuxiliary() {
     else if (auxiliaryTrigger?.isConnected) auxiliaryTrigger.focus({ preventScroll: true });
   });
 }
-let timer: ReturnType<typeof setTimeout> | undefined,
-  clock: ReturnType<typeof setInterval> | undefined,
-  disposed = false;
+let disposed = false;
 const current = computed(
   () =>
     project.value?.analyses.find((a) => a.id === selected.value) ??
@@ -136,6 +139,9 @@ const current = computed(
 );
 const active = computed(() =>
   project.value?.analyses.find((a) => ["queued", "running"].includes(a.status)),
+);
+const now = useLiveClock(
+  () => !!active.value || !!project.value?.analyses.some((a) => !a.finished_at),
 );
 const report = computed(() => current.value?.report?.report);
 const newReadableReport = computed(() => project.value?.analyses.find(a => a.report && a.id !== current.value?.id && a.created_at > (current.value?.created_at ?? '')));
@@ -308,10 +314,11 @@ async function readProject() {
     if (!disposed) loading.value = false;
   }
 }
-async function poll() {
-  await load();
-  if (!disposed) timer = setTimeout(poll, 2500);
-}
+const polling = useVisibilityPolling(load, {
+  intervalMs: 2500,
+  mode: "after-settle",
+  immediate: true,
+});
 onMounted(() => {
   const importResult = window.history.state;
   if (importResult?.sourceImportProjectId === route.params.id) {
@@ -321,10 +328,7 @@ onMounted(() => {
     const { sourceImportProjectId, sourceImportMessage, sourceImportAnalysisId, sourceImportConfirm, ...historyState } = importResult;
     window.history.replaceState(historyState, '');
   }
-  void poll();
-  clock = setInterval(() => {
-    now.value = Date.now();
-  }, 1000);
+  polling.start();
 });
 onUnmounted(() => {
   disposed = true;
@@ -332,8 +336,7 @@ onUnmounted(() => {
   folderController?.abort();
   loadController?.abort();
   mutationController?.abort();
-  clearTimeout(timer);
-  clearInterval(clock);
+  polling.stop();
 });
 async function mutate(url: string, body: BodyInit, importing = false, analyzingImport = true) {
   const controller = new AbortController();
@@ -405,8 +408,13 @@ async function revealAnalysisOptions() {
   await nextTick();
   if (rerunPanel.value) rerunPanel.value.open = true;
   await nextTick();
-  rerunPanel.value?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-  rerunPanel.value?.querySelector('summary')?.focus({ preventScroll: true });
+  if (rerunPanel.value) {
+    const r = rerunPanel.value.getBoundingClientRect();
+    if (r.top < 64 || r.bottom > window.innerHeight) {
+      rerunPanel.value.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+    rerunPanel.value.querySelector('summary')?.focus({ preventScroll: true });
+  }
 }
 function revealDetails() {
   rememberReadingPosition();
@@ -548,37 +556,34 @@ function openFile(path: string) { return evidenceReader.value?.openFile(path); }
   <div class="project-studio compact-studio" :class="{ 'reading-complete': !!report, 'analysis-active': !!active }" ref="readingRoot">
     <header class="studio-header" :class="{ 'reading-header': !!report }">
       <div class="studio-header-content">
-        <div class="studio-header-top">
-          <span v-if="!report" class="ms-cap studio-cap"><b>01</b><span>— {{ project ? '项目导读' : 'AI 项目解读' }}</span><span>{{ project ? 'READING' : 'PROJECT READING' }}</span></span>
-          <RouterLink v-else to="/projects" class="reading-breadcrumb" aria-label="我的项目">我的项目 / 项目解读</RouterLink>
+        <RouterLink v-if="report" to="/projects" class="reading-breadcrumb" aria-label="我的项目">我的项目 / 项目解读</RouterLink>
+        <div class="studio-header-row">
+          <div class="studio-title">
+            <h1 :class="{ 'name-collapsed': (report || active) && project && project.name.length > 48 && !expandedName }">
+              {{
+                project
+                  ? project.name
+                  : "AI 项目解读"
+              }}
+            </h1>
+            <button v-if="(report || active) && project && project.name.length > 48" type="button" class="name-disclosure" :aria-expanded="expandedName" @click="expandedName = !expandedName">{{ expandedName ? '收起完整名称' : '展开完整名称' }}</button>
+            <p v-if="!report && !active">
+              {{
+                project
+                  ? "每个判断均对应已导入源码中的具体文件路径与行号。"
+                  : "上传项目源码包，静态梳理入口模块、业务路径与可核对代码出处。"
+              }}
+            </p>
+          </div>
           <div class="studio-header-actions">
             <button v-if="!route.params.id && projects.length" ref="importTrigger" type="button" :aria-expanded="showImport" aria-controls="project-import-panel" :disabled="busy || folderPreparing" @click="toggleImport">{{ showImport ? '收起导入' : '导入新项目' }}</button>
             <button v-if="project" type="button" class="details-trigger" @click="revealDetails"><Info aria-hidden="true" :size="16" />分析详情</button>
             <details v-if="report" ref="moreMenu" class="reading-more"><summary>更多</summary><button type="button" @click="revealAnalysisOptions">重新解读</button></details>
-            <RouterLink v-if="project" to="/projects" class="studio-link ms-ul">我的项目 <ArrowUpRight aria-hidden="true" :size="18" /></RouterLink>
-            <RouterLink v-else to="/tasks" class="studio-link ms-ul">前往实训任务 <ArrowUpRight aria-hidden="true" :size="18" /></RouterLink>
+            <RouterLink v-if="project" to="/projects" class="nb-btn">我的项目 <ArrowRight aria-hidden="true" :size="15" /></RouterLink>
+            <RouterLink v-else to="/tasks" class="nb-btn">前往实训任务 <ArrowRight aria-hidden="true" :size="15" /></RouterLink>
           </div>
         </div>
-        <div class="studio-title">
-          <h1 :class="{ 'name-collapsed': (report || active) && project && project.name.length > 48 && !expandedName }">
-            {{
-              project
-                ? project.name
-                : "AI 项目解读"
-            }}
-          </h1>
-          <button v-if="(report || active) && project && project.name.length > 48" type="button" class="name-disclosure" :aria-expanded="expandedName" @click="expandedName = !expandedName">{{ expandedName ? '收起完整名称' : '展开完整名称' }}</button>
-          <p v-if="!report && !active">
-            {{
-              project
-                ? "从全局到代码，每个判断都有可回看的出处"
-                : "读懂项目做什么、怎样实现，以及下一步从哪里改进"
-            }}
-          </p>
-        </div>
-
       </div>
-
     </header>
     <PersonalModelDialog ref="modelDialog" @changed="modelChanged" />
     <p v-if="error" class="studio-error" role="alert">
@@ -588,28 +593,27 @@ function openFile(path: string) { return evidenceReader.value?.openFile(path); }
       {{ connectionError }} <button :disabled="loading" @click="load">{{ loading ? '正在重新连接…' : '重新连接' }}</button>
     </p>
     <template v-if="!route.params.id">
-      <p v-if="!libraryLoaded && !connectionError" role="status">正在读取我的项目…</p>
+      <WorkspaceSkeleton v-if="!libraryLoaded && !connectionError" variant="list" :rows="4" label="正在读取我的项目…" />
       <section v-if="libraryLoaded && projects.length" class="project-history">
-        <div class="project-library-heading"><div><span class="ms-cap"><b>03</b>— 项目航海日志 / LOGBOOK</span><h2>我的项目 <span>{{ projects.length }}</span></h2><p>继续阅读已有导读，或将作品带入实训。</p></div><StudioSearch v-if="projects.length" v-model="projectQuery" label="搜索我的项目" /></div>
+        <div class="project-library-heading"><div><h2>我的项目 <span>{{ projects.length }}</span></h2><p>继续阅读已有报告，或关联实训任务。</p></div><StudioSearch v-if="projects.length" v-model="projectQuery" label="搜索我的项目" /></div>
         <p v-if="!projects.length" class="quiet">
           添加第一份作品后，可以随时回到这里阅读、关联实训或继续分析。
         </p>
         <p v-else-if="!filteredProjects.length" class="project-search-empty" role="status">没有找到「{{ projectQuery }}」相关项目。<button type="button" @click="projectQuery = ''">清空搜索</button></p>
         <RouterLink v-for="(p, i) in filteredProjects" :key="p.id" :to="`/projects/${p.id}`"
-          ><span class="log-no" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span><FileCode2 aria-hidden="true" :size="21" /><strong>{{ p.name }}<small class="project-list-dates"><span v-if="p.created_at">导入于 {{ new Date(p.created_at).toLocaleDateString() }}</span><span v-if="p.last_analyzed_at">最近解读 {{ new Date(p.last_analyzed_at).toLocaleDateString() }}</span><span v-else>暂无已完成解读</span></small></strong
+          ><span class="log-no" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span><FileCode2 aria-hidden="true" :size="18" /><strong>{{ p.name }}<small class="project-list-dates"><span v-if="p.created_at">导入于 {{ new Date(p.created_at).toLocaleDateString() }}</span><span v-if="p.last_analyzed_at">最近解读 {{ new Date(p.last_analyzed_at).toLocaleDateString() }}</span><span v-else>暂无已完成解读</span></small></strong
           ><span class="project-list-status" :class="{ 'has-report': p.status === 'succeeded', 'in-progress': p.status === 'running' || p.status === 'queued' }">{{ reportStatus(p.status, p.report_quality) }}</span
-          ><ArrowUpRight aria-hidden="true" :size="18"
+          ><ArrowUpRight aria-hidden="true" :size="16"
         /></RouterLink>
       </section>
 
       <section v-show="showImport" id="project-import-panel" ref="importPanel" class="upload-stage compact-upload" tabindex="-1" aria-label="导入项目">
         <div class="upload-story">
-          <h2>{{ projects.length ? '导入新项目' : '从一份项目开始，读懂它的实现' }}</h2>
-          <p>上传项目，沿着核心业务找到实现它的代码。先保存源码，下一步再确认解读费用。</p>
+          <h2>{{ projects.length ? '导入新项目' : '导入项目源码' }}</h2>
+          <p>先保存源码快照，下一步再确认模型与预算；未配置模型也可仅保存源码。</p>
         </div>
         <div class="upload-workspace">
         <div
-          v-spotlight
           class="zip-drop"
           :class="{ drag, busy: busy || folderPreparing }"
           @dragover.prevent="drag = true"
@@ -618,8 +622,7 @@ function openFile(path: string) { return evidenceReader.value?.openFile(path); }
         >
           <input ref="fileInput" class="file-picker-input" aria-label="选择项目 ZIP" type="file" accept=".zip" tabindex="-1" :disabled="busy || folderPreparing" @change="chooseFile(($event.target as HTMLInputElement).files?.[0])" />
           <input ref="folderInput" class="file-picker-input" aria-label="选择项目文件夹" type="file" webkitdirectory multiple tabindex="-1" :disabled="busy || folderPreparing" @change="chooseFolder(($event.target as HTMLInputElement).files)" />
-          <svg class="drop-scribble" viewBox="0 0 120 64" aria-hidden="true" focusable="false"><path class="ms-draw" style="--len: 170" d="M8 8C26 50 70 58 106 36" /><path class="ms-draw" style="--len: 40" d="M92 30L107 35L100 49" /></svg>
-          <span class="upload-symbol"><Upload aria-hidden="true" :size="30" /></span
+          <span class="upload-symbol"><Upload aria-hidden="true" :size="24" /></span
           ><strong>{{
             folderPreparing ? folderProgress : busy ? "正在保存项目…" : pendingFile ? pendingFile.name : "拖入项目 ZIP，或选择文件夹"
           }}</strong
@@ -627,8 +630,20 @@ function openFile(path: string) { return evidenceReader.value?.openFile(path); }
           <div class="file-picker-actions"><button type="button" :disabled="busy || folderPreparing" @click="fileInput?.click()"><Upload aria-hidden="true" :size="16" />选择 ZIP</button><button type="button" :disabled="busy || folderPreparing" @click="folderInput?.click()"><FolderOpen aria-hidden="true" :size="16" />选择文件夹</button></div>
         </div>
         <p v-if="importNote" class="import-note" role="status">{{ importNote }}</p>
-        <div class="import-actions"><button type="button" :disabled="busy || folderPreparing || !pendingFile" @click="upload(true)">{{ busy ? '正在保存…' : '保存并继续' }} <ArrowRight aria-hidden="true" :size="16" /></button><button class="save-project" type="button" :disabled="busy || folderPreparing || !pendingFile" @click="upload(false)">仅保存源码</button><button v-if="pendingFile" type="button" :disabled="busy || folderPreparing" @click="clearSelectedFile">移除文件</button></div>
-        <p class="import-separation">下一步确认模型与费用，当前不会调用 AI。无需模型账户也可仅保存源码。</p>
+        <div v-if="pendingFile" class="import-actions">
+          <button type="button" :disabled="busy || folderPreparing" @click="upload(true)">
+            {{ busy ? '正在保存…' : '保存并继续' }} <ArrowRight aria-hidden="true" :size="16" />
+          </button>
+          <button class="save-project" type="button" :disabled="busy || folderPreparing" @click="upload(false)">
+            仅保存源码
+          </button>
+          <button type="button" :disabled="busy || folderPreparing" @click="clearSelectedFile">
+            移除文件
+          </button>
+        </div>
+        <p class="import-separation">
+          {{ pendingFile ? '下一步确认模型与费用，当前不会调用 AI；无需模型账户也可仅保存源码。' : '选择 ZIP 或文件夹后，即可保存源码并进入 AI 结构解读；保存本身不会调用付费模型。' }}
+        </p>
         <details class="import-boundaries"><summary>可读取内容与导入范围</summary><p>支持常见语言的 UTF-8 源码与配置，不要求项目可运行。AI 仅做静态阅读，不运行项目脚本。</p><p>请先移除私人数据。依赖、构建产物和常见敏感配置会跳过；文件夹在本地打包后再上传。展开总量 ≤ 500 MB，最多 20,000 项；保留源码 ≤ 16 MB，单文件 ≤ 512 KB。项目页会列出未保留的文件与原因。</p></details>
         </div>
       </section>
@@ -692,7 +707,7 @@ function openFile(path: string) { return evidenceReader.value?.openFile(path); }
           <div class="reading-state-actions"><button type="button" class="reading-state-primary" :disabled="busy" @click="revealAnalysisOptions">{{ current ? '调整范围并重新分析' : '开始解读' }} <ArrowRight aria-hidden="true" :size="16" /></button><button type="button" class="reading-state-secondary" @click="revealDetails">查看已保存的源码 <ArrowUpRight aria-hidden="true" :size="15" /></button></div>
         </div>
       </section>
-      <p class="reading-training"><RouterLink to="/tasks">前往实训任务 <ArrowUpRight aria-hidden="true" :size="16" /></RouterLink></p>
+      <p class="reading-training"><RouterLink to="/tasks">前往实训任务 <ArrowRight aria-hidden="true" :size="16" /></RouterLink></p>
       <details ref="analysisDetails" class="analysis-details">
       <summary><span>分析详情</span><small>源码范围、分析过程与费用依据</small></summary>
       <div class="analysis-details-body">
@@ -819,144 +834,25 @@ function openFile(path: string) { return evidenceReader.value?.openFile(path); }
       </section>
       </template>
       <template #receipt>
-      <section v-if="current?.costSummary" v-reveal class="cost-receipt" aria-label="本次费用估算">
-        <div class="receipt-top"><div><span>本次费用 · 保守估算</span><h3>¥ {{current.costSummary.knownCny.toFixed(4)}}</h3></div><div class="receipt-cap"><span>单次预算</span><strong>{{current.costSummary.price.limitCny ? `¥ ${current.costSummary.price.limitCny.toFixed(2)}` : '未设置'}}</strong></div></div>
-        <div v-if="current.costSummary.price.limitCny" class="receipt-scale" role="img" :aria-label="`已知费用 ${current.costSummary.knownCny.toFixed(4)} 元，预留 ${current.costSummary.reservedCny.toFixed(4)} 元，预算 ${current.costSummary.price.limitCny} 元`">
-          <span :style="{width: `${Math.min(100,current.costSummary.knownCny/current.costSummary.price.limitCny*100)}%`}"></span><i :style="{width: `${Math.min(Math.max(0,100-current.costSummary.knownCny/current.costSummary.price.limitCny*100),current.costSummary.reservedCny/current.costSummary.price.limitCny*100)}%`}"></i>
-        </div>
-        <div class="receipt-legend"><span>● 已知用量估算</span><span>▧ 待确认预留 ¥ {{current.costSummary.reservedCny.toFixed(4)}}</span></div>
-        <p>{{current.costSummary.price.label}}。{{current.costSummary.unknownCalls ? `${current.costSummary.unknownCalls} 次请求用量未确认，预留不代表已扣费。` : '按已返回用量计算，未扣除缓存和时段优惠。'}} 以服务商账单为准。</p>
-      </section>
+        <ProjectCostReceipt v-if="current?.costSummary" :cost-summary="current.costSummary" />
       </template>
       <template #scope>
-      <section v-if="current?.report?.changes" class="reuse-notice" aria-label="变更分析范围"><strong>变更专项分析</strong><p>新增 {{current.report.changes.added.length}} · 修改 {{current.report.changes.modified.length}} · 删除 {{current.report.changes.removed.length}} · 未变化 {{current.report.changes.unchanged}}</p><p>优先检查变更与关联代码；这份报告不代表全项目重新验收。</p><details><summary>查看变更文件</summary><p v-for="(paths,kind) in {新增:current.report.changes.added,修改:current.report.changes.modified,删除:current.report.changes.removed}" :key="kind">{{kind}}：{{paths.join('、') || '无'}}</p></details></section>
-      <section class="source-coverage" aria-label="实际分析范围">
-        <div class="coverage-heading">
-          <h3>实际分析范围</h3>
-          <span>文件导入 ≠ 全量审查</span>
-        </div>
-        <dl>
-          <div>
-            <dt>已导入源码</dt>
-            <dd>{{ project.files.length }}<small>个文件</small></dd>
-          </div>
-          <div>
-            <dt>已跳过文件</dt>
-            <dd>{{ project.omitted.length }}<small>个文件</small></dd>
-          </div>
-          <div>
-            <dt>本次已阅读</dt>
-            <dd>
-              {{ coverage?.readFiles ?? reads.length
-              }}<small>个文件的片段</small>
-            </dd>
-          </div>
-          <div v-if="coverage">
-            <dt>已读行 / 导入行</dt>
-            <dd>
-              {{ coverage.readLines.toLocaleString()
-              }}<small>/ {{ coverage.totalLines.toLocaleString() }}</small>
-            </dd>
-          </div>
-        </dl>
-        <div v-if="readLinesShare !== undefined" v-reveal class="coverage-gauge">
-          <span>已读行占导入行 <b>{{ readLinesShare.toFixed(1) }}%</b></span>
-          <div class="gauge" role="img" :aria-label="`已读行占导入行 ${readLinesShare.toFixed(1)}%`" :style="{ '--r': `${readLinesShare}%` }"><i /><b /></div>
-        </div>
-        <p v-if="coverage">
-          入口规划参考了 {{ coverage.planningFiles }} /
-          {{ coverage.indexedFiles }}
-          个文件路径；搜索范围包含全部已导入源码。阅读了
-          {{ coverage.charactersRead.toLocaleString() }}
-          个字符（含行号及重复阅读）。覆盖量不代表正确率，未读部分尚未审查。
-        </p>
-        <p v-else>
-          此处的已读数来自本次真实阅读事件，只代表部分行段。{{
-            current?.status === "succeeded"
-              ? "历史记录未保存完整覆盖统计，不补算规划范围。"
-              : "完整覆盖统计在报告生成后显示。"
-          }}
-        </p>
-      </section>
+        <ProjectScopeCoverage
+          :changes="current?.report?.changes"
+          :imported-file-count="project.files.length"
+          :omitted-file-count="project.omitted.length"
+          :read-file-count="reads.length"
+          :coverage="coverage"
+          :read-lines-share="readLinesShare"
+          :analysis-status="current?.status"
+        />
       </template>
       <template #usage>
-        <details v-if="current?.modelUsage" class="call-usage">
-          <summary>模型调用与已知用量</summary>
-          <template v-if="current.modelUsage.recording === 'available'">
-            <p>
-              已登记 {{ current.modelUsage.registeredCalls }} 次请求； 收到
-              {{ current.modelUsage.returnedCalls }} 次回复，
-              {{ current.modelUsage.failedCalls }} 次请求明确失败。
-              <span v-if="current.modelUsage.pendingCalls"
-                >{{ current.modelUsage.pendingCalls }} 次等待回执。</span
-              >
-              <span v-if="current.modelUsage.unknownCalls"
-                >{{
-                  current.modelUsage.unknownCalls
-                }}
-                次结果未确认，不自动重发。</span
-              >
-            </p>
-            <p
-              v-if="
-                current.modelUsage.knownInputTokens !== null &&
-                current.modelUsage.knownOutputTokens !== null
-              "
-            >
-              已知用量小计：输入
-              {{ current.modelUsage.knownInputTokens.toLocaleString() }} token，
-              输出
-              {{
-                current.modelUsage.knownOutputTokens.toLocaleString()
-              }}
-              token。
-              <span v-if="current.modelUsage.callsWithoutUsage"
-                >另有
-                {{
-                  current.modelUsage.callsWithoutUsage
-                }}
-                次登记请求的用量未知。</span
-              >
-            </p>
-            <p v-else-if="current.modelUsage.registeredCalls">
-              实际 token 消耗尚无法确定，不按零计算。
-            </p>
-            <p v-else>尚未登记模型请求。</p>
-            <p>
-              请求登记不等于服务商已经接收。{{current.costSummary ? '费用按本次保存的单价估算，不等于账单实付。' : '这份记录没有保存价格，不推算历史费用。'}}迟到用量回执不会改变报告或任务状态。
-            </p>
-          </template>
-          <p v-else>
-            这份历史分析没有独立调用账本，失败用量无法追溯。成功报告中原有的用量记录仍可查看。
-          </p>
-        </details>
-        <details v-if="contextBudget" class="model-usage">
-          <summary>模型容量与实际用量</summary>
-          <p>
-            {{
-              contextBudget.policy.contextWindowTokens === null
-                ? "尚未确认模型的上下文窗口，采用应用保守预算。"
-                : `已配置模型窗口 ${contextBudget.policy.contextWindowTokens.toLocaleString()} token，已为输出和协议开销预留空间。`
-            }}
-            {{
-              contextBudget.policy.counting === "utf8-conservative-estimate"
-                ? "阅读预算使用 UTF-8 保守估算，不是模型实际 token 数。"
-                : "输入按所配置分词器计数；服务端消息开销和计费用量可能不同。"
-            }}
-          </p>
-          <p v-if="contextBudget.knownInputTokens !== null">
-            服务商已报告：输入
-            {{ contextBudget.knownInputTokens.toLocaleString() }} token， 输出
-            {{ contextBudget.knownOutputTokens?.toLocaleString() }} token。
-            {{
-              contextBudget.callsWithoutUsage
-                ? `另有 ${contextBudget.callsWithoutUsage} 次回复未返回用量，以上仅为已知小计。`
-                : `涵盖本次 ${contextBudget.callsWithUsage} 次已返回的模型回复。`
-            }}
-            未配置实际价格，不据此推算费用。
-          </p>
-          <p v-else>服务商未返回可用的用量数据，实际 token 消耗与费用未知。</p>
-        </details>
+        <ProjectUsageSummary
+          :model-usage="current?.modelUsage"
+          :has-cost-summary="!!current?.costSummary"
+          :context-budget="contextBudget"
+        />
       </template>
       <template #directory>
         <details v-if="omittedGroups.length">
@@ -985,42 +881,7 @@ function openFile(path: string) { return evidenceReader.value?.openFile(path); }
       </details>
       </template>
       <template #events>
-      <div class="analysis-detail-files">
-        <aside class="source-ledger">
-          <h3>
-            分析轨迹 <span>{{ events.length }}</span>
-          </h3>
-          <p v-if="!events.length" class="quiet">等待开始读取源码…</p>
-          <ol>
-            <li v-for="(e, i) in events" :key="i">
-              <span class="event-marker" />
-              <div>
-                <time>{{ new Date(e.at).toLocaleTimeString() }}</time>
-                <p>{{ e.label }}</p>
-                <details v-if="e.issues?.length">
-                  <summary>查看格式诊断（{{ e.issues.length }} 项）</summary>
-                  <ul><li v-for="(issue, j) in e.issues" :key="j">
-                    <code>{{ issue.path || '报告根节点' }}</code>：{{ issue.code }}
-                    <span v-if="issue.expected">，要求 {{ issue.expected }}</span>
-                    <span v-if="issue.maximum !== undefined">，最多 {{ issue.maximum }}</span>
-                    <span v-if="issue.minimum !== undefined">，至少 {{ issue.minimum }}</span>
-                    <span v-if="issue.sourcePath">，{{ issue.sourcePath }}:{{ issue.start }}–{{ issue.end }}；可引用范围：{{ issue.allowedRanges?.map(r => `${r.start}–${r.end}`).join('、') || '无已读行段' }}</span>
-                  </li></ul>
-                </details>
-                <small v-if="e.count !== undefined"
-                  >返回 {{ e.count }} 处匹配（单次最多 30 处）</small
-                >
-                <button
-                  v-if="e.path"
-                  @click="open({ path: e.path, start: 1, end: 1 })"
-                >
-                  {{ e.path }}
-                </button>
-              </div>
-            </li>
-          </ol>
-        </aside>
-      </div>
+        <ProjectEventLedger :events="events" @open-citation="open" />
       </template>
       <template #files>
           <details>
@@ -1048,7 +909,7 @@ function openFile(path: string) { return evidenceReader.value?.openFile(path); }
       </div>
       </details>
     </template>
-    <p v-else role="status">正在读取项目…</p>
+    <WorkspaceSkeleton v-else variant="detail" label="正在读取项目…" />
 
   </div>
 </template>

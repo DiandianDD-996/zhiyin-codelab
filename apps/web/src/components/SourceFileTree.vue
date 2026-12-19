@@ -252,7 +252,4 @@ defineExpose({ focusSelected });
   .tree-row { padding-left: calc(.4rem + var(--tree-depth) * .75rem); gap: .3rem; }
   .tree-guide { left: calc(.8rem + var(--guide-depth) * .75rem); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .source-file-tree *, .source-file-tree *::before, .source-file-tree *::after { transition: none !important; scroll-behavior: auto !important; }
-}
 </style>

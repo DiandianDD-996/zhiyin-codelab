@@ -234,7 +234,7 @@ function stepReading(direction: number) {
 .map-source:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .locate-source { display: grid; place-items: center; min-height: 44px; width: 44px; flex-shrink: 0; padding: .5rem; background: transparent; color: var(--muted); border: 0; border-radius: .4rem; }
 .locate-source:hover { background: var(--surface); color: var(--accent); }
-.map-next-step { border-left: 2px solid var(--apricot); padding-left: .75rem; margin-top: 1rem; font-size: .75rem; line-height: 1.8; }
+.map-next-step { padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--r-ctl); background: var(--sheet-2); margin-top: 1rem; font-size: .75rem; line-height: 1.8; }
 .map-next-step > strong { font-weight: 550; }
 .map-next-step p { margin: .3rem 0 0; color: var(--muted); }
 .related-scenes { border-top: 1px solid var(--line); margin-top: .9rem; padding-top: .85rem; }
@@ -359,7 +359,7 @@ function stepReading(direction: number) {
 .map-source-row { border-top: 1px dashed var(--ink-line); }
 .locate-source { border-radius: 0; }
 .project-map .locate-source:focus-visible { outline-offset: -3px; }
-.map-next-step { border-left-color: var(--accent); }
+.map-next-step { border-color: color-mix(in srgb, var(--accent) 30%, var(--rule)); }
 .map-next-step > strong { font-family: var(--font-display); }
 .related-scenes { border-top: 1px dashed var(--ink-line); }
 .reading-map li:not(:last-child)::after { background: var(--ink-line); }
@@ -394,5 +394,4 @@ function stepReading(direction: number) {
   .map-files > summary { padding-inline: 0; }
   .map-files :deep(.source-file-tree) { margin-inline: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .project-map *, .project-map *::before, .project-map *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } .map-root:hover, .module-node:hover { translate: none; } }
 </style>

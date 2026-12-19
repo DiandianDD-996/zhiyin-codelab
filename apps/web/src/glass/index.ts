@@ -1,38 +1,23 @@
 /**
- * Glass Lab · 入口
- *   import { GlassLab } from "./glass";
- *   app.use(GlassLab);              // 注册指令、恢复配色、挂光标光晕
- * 样式需另行引入（顺序见 02-IMPLEMENTATION_PLAN.md §2）。
+ * 知因 CodeLab · 「玄青光谱」程序化色彩与戏剧动效初始化入口
+ * - 初始化日间「玄青光谱」/ 夜间「黑曜棱镜」及 OKLCH 程序化色轴引擎
+ * - 全局注册 v-spotlight / v-sliding-pill / v-stagger / v-magnetic 交互动效指令
  */
 import type { App } from "vue";
-import { initTheme, hasFinePointer, prefersReducedMotion } from "./theme";
-import { installPointer, mountCursorGlow } from "./pointer";
-import { vGlReveal, vGlSpotlight, vGlTilt, vGlMagnetic, vGlCount, vGlSplit } from "./directives";
+import { initTheme } from "./theme";
+import { vMagnetic, vSlidingPill, vSpotlight, vStagger } from "./motion";
 
+export * from "./color-engine";
 export * from "./theme";
-export * from "./pointer";
-export * from "./liquid";
-export * from "./evidence-core";
-export * from "./canvas-loop";
-export * from "./split-text";
-export * from "./directives";
-
-export interface GlassLabOptions {
-  /** 是否挂载跟随光标的柔光（默认 true；仅精确指针设备生效） */
-  cursorGlow?: boolean;
-}
+export * from "./motion";
 
 export const GlassLab = {
-  install(app: App, opts: GlassLabOptions = {}) {
+  install(app: App) {
+    app.directive("spotlight", vSpotlight);
+    app.directive("sliding-pill", vSlidingPill);
+    app.directive("stagger", vStagger);
+    app.directive("magnetic", vMagnetic);
     if (typeof window === "undefined") return;
     initTheme();
-    installPointer();
-    if (opts.cursorGlow !== false) mountCursorGlow(hasFinePointer() && !prefersReducedMotion());
-    app.directive("gl-reveal", vGlReveal);
-    app.directive("gl-spotlight", vGlSpotlight);
-    app.directive("gl-tilt", vGlTilt);
-    app.directive("gl-magnetic", vGlMagnetic);
-    app.directive("gl-count", vGlCount);
-    app.directive("gl-split", vGlSplit);
   },
 };

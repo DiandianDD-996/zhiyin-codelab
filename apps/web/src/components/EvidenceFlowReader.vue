@@ -58,8 +58,8 @@ button,select { min-height: 44px; max-width: 100%; white-space: normal; overflow
 nav button { width: 100%; text-align: left; }
 nav button[aria-pressed="true"] { background: var(--gl-solid); color: var(--gl-text); }
 .citation { display: block; text-align: left; color: var(--accent); background: transparent; border: 0; }
-.flow-relation { border-left: 2px solid var(--line); padding: .8rem; margin-block: .5rem; }
-.flow-relation.inferred { border-left-style: dashed; border-color: var(--warning); }
+.flow-relation { border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--sheet-2); padding: .8rem; margin-block: .5rem; }
+.flow-relation.inferred { border-style: dashed; border-color: var(--warning); background: var(--amber-tint); }
 dt { color: var(--muted); font-size: .8rem; } dd { margin: .2rem 0 .7rem; }
 aside { border-top: 1px solid var(--line); margin-top: 1rem; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

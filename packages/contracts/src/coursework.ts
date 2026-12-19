@@ -29,6 +29,8 @@ export const courseworkTask = z
           .object({
             id: z.string().regex(/^[\w-]{1,60}$/),
             title: z.string().trim().min(1).max(500),
+            description: z.string().trim().max(1000).optional(),
+            maxScore: z.number().min(0).max(1000).optional(),
           })
           .strict(),
       )
@@ -125,4 +127,69 @@ export const courseworkReport = z
     limitations: z.array(z.string().max(1000)).max(20),
   })
   .strict();
+
+export const courseworkCriterionReview = z
+  .object({
+    requirementId: z.string().min(1).max(60),
+    status: z.enum(["achieved", "partial", "needs_revision", "pending"]),
+    score: z.number().min(0).max(1000).nullable().optional(),
+    maxScore: z.number().min(0).max(1000).nullable().optional(),
+    comment: z.string().max(2000).default(""),
+    source: z.enum(["manual", "ai_adopted", "ai_edited"]).default("manual"),
+    decision: z.enum(["adopted", "revised", "rejected", "pending"]).optional(),
+    originalAiText: z.string().max(3000).optional(),
+    revisedBy: z.string().max(80).optional(),
+    revisedAt: z.string().max(64).optional(),
+    evidence: z
+      .array(
+        z
+          .object({
+            path: courseworkPath,
+            start: z.number().int().positive(),
+            end: z.number().int().positive(),
+          })
+          .strict(),
+      )
+      .max(10)
+      .default([]),
+  })
+  .strict();
+
+export const courseworkInlineComment = z
+  .object({
+    id: z.string().min(1).max(80),
+    path: courseworkPath,
+    startLine: z.number().int().positive(),
+    endLine: z.number().int().positive(),
+    body: z.string().trim().min(1).max(2000),
+    severity: z.enum(["info", "warning", "issue"]).default("warning"),
+    origin: z.enum(["teacher", "ai_adopted"]).default("teacher"),
+  })
+  .strict();
+
+export const courseworkEvaluationInput = z
+  .object({
+    feedback: z.string().trim().min(1).max(5000),
+    outcome: z.enum(["achieved", "needs_revision", "pending"]),
+    analysisId: uuid.nullable().default(null),
+    criterionReviews: z.array(courseworkCriterionReview).max(30).default([]),
+    inlineComments: z.array(courseworkInlineComment).max(100).default([]),
+    score: z.number().min(0).max(10000).nullable().optional(),
+    maxScore: z.number().min(0).max(10000).nullable().optional(),
+    publishImmediately: z.boolean().default(false),
+  })
+  .strict();
+
+export const courseworkCommentTemplateInput = z
+  .object({
+    classId: uuid.nullable().optional(),
+    label: z.string().trim().min(1).max(60),
+    content: z.string().trim().min(1).max(2000),
+    category: z.enum(["general", "issue", "praise", "suggestion"]).default("general"),
+  })
+  .strict();
+
 export type CourseworkTask = z.infer<typeof courseworkTask>;
+export type CourseworkCriterionReview = z.infer<typeof courseworkCriterionReview>;
+export type CourseworkInlineComment = z.infer<typeof courseworkInlineComment>;
+export type CourseworkEvaluationInput = z.infer<typeof courseworkEvaluationInput>;

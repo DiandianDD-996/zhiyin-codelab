@@ -2,8 +2,9 @@
 import StudioSelect from './StudioSelect.vue';
 import {ref,watch} from 'vue';
 import {apiV2} from '../api';
+import type { PublicationComparisonResult, PublicationOptionItem } from '../lib/types/review';
 const props=defineProps<{publicationId:string}>();
-const options=ref<any[]>([]),cursor=ref<string|null>(null),before=ref(''),result=ref<any>(null);
+const options=ref<PublicationOptionItem[]>([]),cursor=ref<string|null>(null),before=ref(''),result=ref<PublicationComparisonResult|null>(null);
 const loading=ref(false),comparing=ref(false),error=ref('');
 let generation=0;
 const verdicts:Record<string,string>={passed:'已通过',failed:'未通过',manual:'待人工判断',not_run:'未执行'};
@@ -13,16 +14,16 @@ async function loadMore(){
   if(loading.value)return;
   const current=generation;loading.value=true;error.value='';
   try{
-    const data=await apiV2(`/publications/${props.publicationId}/comparison-options${cursor.value?'?after='+cursor.value:''}`);
+    const data=await apiV2<{items:PublicationOptionItem[];nextCursor:string|null}>(`/publications/${props.publicationId}/comparison-options${cursor.value?'?after='+cursor.value:''}`);
     if(current!==generation)return;
-    options.value=[...options.value,...data.items.filter((item:any)=>!options.value.some(x=>x.publicationId===item.publicationId))];cursor.value=data.nextCursor;
+    options.value=[...options.value,...data.items.filter((item)=>!options.value.some(x=>x.publicationId===item.publicationId))];cursor.value=data.nextCursor;
   }catch(e){if(current===generation)error.value=(e as Error).message;}
   finally{if(current===generation)loading.value=false;}
 }
 async function compare(){
   if(!before.value||comparing.value)return;
   const current=generation,selected=before.value;comparing.value=true;error.value='';result.value=null;
-  try{const data=await apiV2(`/publications/${props.publicationId}/comparison?before=${selected}`);
+  try{const data=await apiV2<PublicationComparisonResult>(`/publications/${props.publicationId}/comparison?before=${selected}`);
     if(current===generation&&selected===before.value)result.value=data;
   }catch(e){if(current===generation)error.value=(e as Error).message;}
   finally{if(current===generation)comparing.value=false;}
@@ -52,7 +53,7 @@ watch(()=>props.publicationId,()=>{generation++;options.value=[];cursor.value=nu
       <div v-if="result.automatic.status==='compatible'" class="result-scroll"><table><thead><tr><th>案例</th><th>基准</th><th>当前</th><th>变化</th></tr></thead><tbody><tr v-for="item in result.automatic.caseDiffs" :key="item.caseId"><th>{{item.caseId}}</th><td>{{verdicts[item.before]}}</td><td>{{verdicts[item.after]}}</td><td>{{changes[item.change] || item.change}}</td></tr></tbody></table></div>
       <p v-else class="scope">两份报告的规则、案例或执行环境不能确认一致，暂不判定修复与回归。你仍可分别阅读下面的已发布反馈。</p>
       <h3>教师判断变化</h3>
-      <ul v-if="result.teacherJudgments.some((item:any)=>item.changed)"><li v-for="item in result.teacherJudgments.filter((item:any)=>item.changed)" :key="item.targetType+item.targetId">{{item.targetId}}：{{verdicts[item.before] || '未作判断'}} → {{verdicts[item.after] || '未作判断'}}（包含判断内容的更改）</li></ul>
+      <ul v-if="result.teacherJudgments.some((item)=>item.changed)"><li v-for="item in result.teacherJudgments.filter((item)=>item.changed)" :key="item.targetType+item.targetId">{{item.targetId}}：{{verdicts[item.before] || '未作判断'}} → {{verdicts[item.after] || '未作判断'}}（包含判断内容的更改）</li></ul>
       <p v-else class="scope">教师判断没有变化。</p>
       <h3>文字反馈对照</h3>
       <p class="scope">文字变化不等于自动检查结果变化。不同规则下的同名条目也不保证要求一致。</p>

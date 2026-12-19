@@ -1,444 +1,443 @@
-/* Base motion & reduced-motion guards (merged from styles/motion.css) */
-/* 雾港手稿 · motion layer (loaded after studio.css, before manuscript.css)
-   Principles:
-   1. Motion explains a change (arrive, respond, progress); idle content stays still.
-   2. Entrances use `translate`/`opacity`, hover uses `transform`, so they never fight.
-   3. Every final state equals the static design; reduced-motion users get it directly.
-   4. Real data only: rings, gauges and counters move toward API values, never invent them.
-   5. Manuscript feel: slow ink, no glow, no drop shadow — lines draw, numbers turn rust. */
-
-@property --progress { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
-
-/* ── Keyframes ─────────────────────────────────────────────── */
-@keyframes studio-rise { from { opacity: 0; translate: 0 18px; } }
-@keyframes studio-fade { from { opacity: 0; } }
-@keyframes studio-drop-in { from { opacity: 0; translate: 0 -8px; } }
-@keyframes studio-pop { 0% { scale: .96; } 100% { scale: 1; } }
-@keyframes studio-dialog-in { from { opacity: 0; translate: 0 16px; } }
-@keyframes studio-spin { to { rotate: 360deg; } }
-@keyframes studio-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 40%, transparent); }
-  70%, 100% { box-shadow: 0 0 0 7px transparent; }
-}
-@keyframes studio-ring-fill { from { --progress: 0%; } }
-@keyframes studio-breathe { 50% { scale: 1.05; } }
-@keyframes studio-bob { 50% { translate: 0 -4px; } }
-@keyframes studio-draw { from { scale: 0 1; } }
-@keyframes studio-ink { from { stroke-dashoffset: var(--len, 1200); } }
-@keyframes studio-tide { from { translate: -100% 0; } to { translate: 100% 0; } }
-@keyframes studio-loading-bar { from { background-position: -60% 0, 0 0; } to { background-position: 160% 0, 0 0; } }
-
-/* ── Canvas & global polish ────────────────────────────────── */
-::selection { background: color-mix(in srgb, var(--accent) 24%, var(--paper)); color: var(--ink); }
-html { scrollbar-color: color-mix(in srgb, var(--fog) 70%, transparent) transparent; }
-.animated-number, .overview-item strong, .review-progress strong, .task-pulse strong { font-variant-numeric: tabular-nums; }
-
-/* ── Shell: sidebar, topbar, mobile nav ────────────────────── */
-.sidebar .brand svg { transition: rotate 1.2s var(--ease-emphasis), color var(--duration-state); }
-.sidebar .brand:hover svg { color: var(--on-ink); }
-.nav-item { position: relative; transition: background var(--duration-state), color var(--duration-state), border-color var(--duration-state); }
-.nav-item svg { transition: translate var(--duration-state) var(--ease-out-expo), color var(--duration-state), rotate 1.2s var(--ease-emphasis); }
-.sidebar .nav-item:hover svg { color: var(--on-ink); }
-
-.topbar { transition: background var(--duration-state), border-color var(--duration-state); }
-.topbar.is-scrolled {
-  background: color-mix(in srgb, var(--canvas) 86%, transparent);
-  backdrop-filter: blur(10px);
-  border-bottom-color: var(--ink-line);
-}
-.topbar-path strong { animation: studio-fade var(--duration-enter) var(--ease-out) both; }
-.mobile-workspace-nav a { transition: background var(--duration-state), color var(--duration-state); }
-
-/* ── Controls ──────────────────────────────────────────────── */
-button, .button { transition: background var(--duration-state), border-color var(--duration-state), color var(--duration-state), transform var(--duration-press) var(--ease-out); }
-button:active:not(:disabled), .button:active { transform: scale(.98); }
-button svg, .button svg, .task-arrow svg, .overview-action svg, a svg { transition: translate .5s var(--ease-emphasis), rotate .5s var(--ease-emphasis); }
-button:hover:not(:disabled) > .lucide-arrow-right, .button:hover > .lucide-arrow-right,
-button:hover:not(:disabled) > .lucide-arrow-right-icon, a:hover > .lucide-arrow-right, a:hover > .lucide-arrow-right-icon { translate: 4px 0; }
-button:hover:not(:disabled) > .lucide-arrow-up-right, a:hover > .lucide-arrow-up-right,
-button:hover:not(:disabled) > .lucide-arrow-up-right-icon, a:hover > .lucide-arrow-up-right-icon { translate: 3px -3px; }
-button:hover:not(:disabled) > .lucide-plus, button:hover:not(:disabled) > .lucide-plus-icon { rotate: 90deg; }
-
-input, select, textarea { transition: border-color var(--duration-state), background var(--duration-state); }
-input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--ink); }
-.studio-search { transition: border-color var(--duration-state); }
-.studio-search:focus-within { border-color: var(--ink); }
-
-/* ── Overview metrics ──────────────────────────────────────── */
-.overview-item { position: relative; transition: background var(--duration-state), border-color var(--duration-state); }
-.overview-item:hover:not(:disabled) .overview-action svg { translate: 4px 0; }
-.overview-item .overview-metric svg { transition: rotate 1.2s var(--ease-emphasis); }
-.overview-item:hover:not(:disabled) .overview-metric svg { color: var(--accent); }
-
-/* ── Task list ─────────────────────────────────────────────── */
-.task-list > .task-card { position: relative; isolation: isolate; }
-.task-list > .task-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 calc(-1 * var(--space-xs));
-  z-index: -1;
-  background: color-mix(in srgb, var(--gl-solid) 4%, transparent);
-  opacity: 0;
-  transition: opacity .6s var(--ease-out);
-}
-.task-list > .task-card:is(:hover, :focus-within)::before { opacity: 1; }
-.task-card .task-icon { transition: background var(--duration-state), color var(--duration-state), rotate 1.2s var(--ease-emphasis); }
-.task-card:hover .task-icon { color: var(--accent); }
-.task-arrow { transition: background var(--duration-state), color var(--duration-state), border-color var(--duration-state); }
-.task-card:hover .task-arrow { border-color: var(--ink); }
-.task-card:hover .task-arrow svg, .task-arrow:focus-visible svg { translate: 3px -3px; }
-
-/* ── Live states: status, progress, loading ────────────────── */
-.status:is(.running, .queued, .preparing, .building, .checking)::before,
-.studio-status i.lit { animation: studio-pulse 2.8s var(--ease-out) infinite; }
-.task-state.attention::before { animation: studio-pulse 2.8s var(--ease-out) infinite; }
-[class*="lucide-loader"] { animation: studio-spin 1.4s linear infinite; }
-
-.empty[role="status"], .loading[role="status"], .evidence-loading { position: relative; overflow: hidden; }
-.empty[role="status"]::after, .evidence-loading::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 1.5px;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  animation: studio-tide 2.2s var(--ease-emphasis) infinite;
-  pointer-events: none;
-}
-.loading[role="status"]::before {
-  content: '';
-  position: absolute;
-  top: calc(50% - 1.75rem);
-  left: 50%;
-  width: 8rem;
-  height: 1.5px;
-  translate: -50% 0;
-  background:
-    linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 40% 100% no-repeat,
-    var(--line);
-  animation: studio-loading-bar 1.6s var(--ease-emphasis) infinite;
-}
-
-.agent-studio.is-working, .project-reading-state.is-running { position: relative; }
-.agent-studio.is-working::before,
-.project-reading-state.is-running::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 1.5px;
-  z-index: 2;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 40% 100% no-repeat;
-  animation: studio-loading-bar 2.4s var(--ease-emphasis) infinite;
-}
-
-.review-progress {
-  animation: studio-ring-fill var(--duration-data) var(--ease-out-expo) 120ms backwards;
-  transition: --progress var(--duration-data) var(--ease-out-expo);
-}
-
-/* Task content is immediately visible; motion is reserved for state changes. */
-.content > *, .overview-counts > *, .task-list > .task-card { animation: none; }
-
-.notice, .error, .import-note, .analysis-running-note { animation: studio-drop-in var(--duration-enter) var(--ease-out-expo) both; }
-
-/* ── Disclosure & dialog transitions (progressive) ─────────── */
-@supports selector(::details-content) {
-  :root { interpolate-size: allow-keywords; }
-  :where(.workspace, dialog) details:not(.map-files)::details-content {
-    block-size: 0;
-    overflow: clip;
-    opacity: 0;
-    transition: opacity var(--duration-state) var(--ease-out), content-visibility var(--duration-state) allow-discrete;
-  }
-  :where(.workspace, dialog) details:not(.map-files)[open]::details-content { block-size: auto; opacity: 1; }
-}
-dialog[open] { animation: studio-dialog-in var(--duration-enter) var(--ease-out-expo); }
-dialog[open]::backdrop { animation: studio-fade var(--duration-enter) var(--ease-out); backdrop-filter: blur(2px); }
-
-/* ── Upload ────────────────────────────────────────────────── */
-.zip-drop { transition: border-color var(--duration-state), background .6s var(--ease-out); }
-.zip-drop .upload-symbol { transition: translate .8s var(--ease-emphasis), rotate 1.2s var(--ease-emphasis), color var(--duration-state); }
-.zip-drop:hover:not(.unavailable) .upload-symbol { translate: 0 -4px; rotate: -8deg; }
-.zip-drop.drag { border-style: solid; border-color: var(--accent); }
-.zip-drop.drag .upload-symbol { animation: studio-bob 900ms ease-in-out infinite; }
-.zip-drop.busy .upload-symbol { animation: studio-breathe 2.4s ease-in-out infinite; }
-
-/* ── Pointer spotlight (v-spotlight): a soft ink wash, not a glow ── */
-.has-spotlight { isolation: isolate; }
-.has-spotlight::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(14rem circle at var(--spot-x, 50%) var(--spot-y, 50%), color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%);
-  opacity: 0;
-  transition: opacity .6s var(--ease-out);
-}
-.has-spotlight:hover::after { opacity: 1; }
-
-/* ── Sign-in ───────────────────────────────────────────────── */
-.login-container { animation: studio-dialog-in var(--duration-emphasis) var(--ease-out-expo) both; }
-.signin-story h2, .signin-story > p, .login-workflow li, .login-card > * { animation: studio-rise var(--duration-emphasis) var(--ease-out-expo) both; }
-.signin-story > p { animation-delay: 120ms; }
-.login-workflow li { position: relative; }
-.login-workflow li::before {
-  content: '';
-  position: absolute;
-  inset: -1px 0 auto;
-  height: 1px;
-  background: color-mix(in srgb, var(--gold-on-ink) 60%, transparent);
-  transform-origin: left;
-  animation: studio-draw 1.4s var(--ease-draw) both;
-}
-.login-workflow li:nth-child(1), .login-workflow li:nth-child(1)::before { animation-delay: 240ms; }
-.login-workflow li:nth-child(2), .login-workflow li:nth-child(2)::before { animation-delay: 360ms; }
-.login-workflow li:nth-child(3), .login-workflow li:nth-child(3)::before { animation-delay: 480ms; }
-.login-card > :nth-child(2) { animation-delay: 80ms; }
-.login-card > :nth-child(3) { animation-delay: 160ms; }
-.login-card > :nth-child(n + 4) { animation-delay: 240ms; }
-.btn-login svg { transition: translate .5s var(--ease-emphasis); }
-.btn-login:hover:not(:disabled) svg { translate: 4px 0; }
-.password-field .icon-button svg { transition: scale var(--duration-state) var(--ease-emphasis); }
-.password-field .icon-button:active svg { scale: .85; }
-
-/* ── Reduced motion: final static states only ──────────────── */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-  :where(.workspace, dialog) details::details-content { transition: none !important; }
-  .task-card:hover .task-icon, .zip-drop:hover .upload-symbol { rotate: none; translate: none; }
-}
-
-/* Glass Lab motion layer */
 /* ==========================================================================
-   Glass Lab · 动效层
-   原则：慢一些、少一些、柔一些。只动 transform / opacity / filter。
-   所有动效在 prefers-reduced-motion 下关闭（文末）。
+   知因 CodeLab · 「玄青光谱」戏剧化物理交互动效层（v4.0.0）
+   原则：
+   1. 仅驱动合成层属性（transform / opacity / clip-path / CSS 变量），稳守 60fps；
+   2. 光学棱镜光圈换肤 + 电影级层叠转场 + 边缘折射追踪 + 证据连线脉冲 + 印签盖章反馈；
+   3. 文末保留全站唯一权威 prefers-reduced-motion: reduce 零秒过渡护栏。
    ========================================================================== */
 
-/* ---------- 入场显现：配合 v-gl-reveal 指令添加 .is-in ---------- */
-.gl-reveal {
-  opacity: 0;
-  transform: translate3d(0, 32px, 0);
-  filter: blur(6px);
-  transition:
-    opacity var(--gl-dur-enter) var(--gl-ease-out),
-    transform calc(var(--gl-dur-enter) + 0.1s) var(--gl-ease-out),
-    filter var(--gl-dur-enter) var(--gl-ease-out);
-  transition-delay: var(--gl-delay, 0s);
-}
-.gl-reveal.is-in {
-  opacity: 1;
-  transform: none;
-  filter: none;
-}
-/* 工作台里用更轻的版本：只位移 12px、不模糊 */
-.gl-reveal--soft {
-  transform: translate3d(0, 12px, 0);
-  filter: none;
-}
-
-/* ---------- 逐字上浮：配合 splitText() / v-gl-split ---------- */
-.gl-split .gl-ch {
-  display: inline-block;
-  opacity: 0;
-  transform: translate3d(0, 0.6em, 0) rotate(4deg);
-  filter: blur(8px);
-  animation: gl-ch-in 1.2s var(--gl-ease-out) forwards;
-  animation-delay: calc(var(--i) * 40ms + var(--base, 0ms));
-}
-@keyframes gl-ch-in {
-  to {
-    opacity: 1;
-    transform: none;
-    filter: blur(0);
-  }
-}
-
-/* ---------- 通用关键帧 ---------- */
-@keyframes gl-fade-up {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 24px, 0);
-    filter: blur(6px);
-  }
-}
-@keyframes gl-fade-in {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes gl-scale-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-    filter: blur(8px);
-  }
-}
-@keyframes gl-spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
-@keyframes gl-ping {
-  70% {
-    box-shadow: 0 0 0 8px rgb(var(--gl-c2-rgb) / 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgb(var(--gl-c2-rgb) / 0);
-  }
-}
-@keyframes gl-shimmer {
-  to {
-    background-position: -200% 0;
-  }
-}
-@keyframes gl-shake {
-  20% {
-    transform: translateX(-10px);
-  }
-  40% {
-    transform: translateX(8px);
-  }
-  60% {
-    transform: translateX(-5px);
-  }
-  80% {
-    transform: translateX(3px);
-  }
-}
-@keyframes gl-breathe {
-  50% {
-    transform: scale(1.12);
-    opacity: 0.7;
-  }
-}
-@keyframes gl-morph {
-  33% {
-    border-radius: 62% 38% 37% 63% / 54% 61% 39% 46%;
-    transform: rotate(60deg) scale(1.08);
-  }
-  66% {
-    border-radius: 36% 64% 52% 48% / 62% 35% 65% 38%;
-    transform: rotate(-30deg) scale(0.95);
-  }
-}
-@keyframes gl-marquee {
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-/* 便捷类 */
-.gl-anim-fade-up {
-  animation: gl-fade-up 1s var(--gl-ease-out) both;
-  animation-delay: var(--gl-delay, 0s);
-}
-.gl-anim-scale-in {
-  animation: gl-scale-in 0.7s var(--gl-ease-out) both;
-}
-.gl-shake {
-  animation: gl-shake 0.5s var(--gl-ease-out);
-}
-
-/* ---------- Vue <Transition> 预设 ----------
-   <Transition name="gl-fade">、<Transition name="gl-rise">、<Transition name="gl-pop"> */
-.gl-fade-enter-active,
-.gl-fade-leave-active {
-  transition: opacity var(--gl-dur) var(--gl-ease-out);
-}
-.gl-fade-enter-from,
-.gl-fade-leave-to {
-  opacity: 0;
-}
-.gl-rise-enter-active,
-.gl-rise-leave-active {
-  transition:
-    opacity var(--gl-dur-slow) var(--gl-ease-out),
-    transform var(--gl-dur-slow) var(--gl-ease-out);
-}
-.gl-rise-enter-from,
-.gl-rise-leave-to {
-  opacity: 0;
-  transform: translate3d(0, 14px, 0);
-}
-.gl-pop-enter-active {
-  transition:
-    opacity 0.45s var(--gl-ease-out),
-    transform 0.6s var(--gl-ease-spring);
-}
-.gl-pop-leave-active {
-  transition:
-    opacity 0.25s,
-    transform 0.3s var(--gl-ease-out);
-}
-.gl-pop-enter-from,
-.gl-pop-leave-to {
-  opacity: 0;
-  transform: scale(0.94) translate3d(0, 8px, 0);
-}
-/* 路由切换：<RouterView v-slot="{ Component }"><Transition name="gl-page" mode="out-in"> */
-.gl-page-enter-active {
-  transition:
-    opacity 0.55s var(--gl-ease-out),
-    transform 0.7s var(--gl-ease-out),
-    filter 0.55s var(--gl-ease-out);
-}
-.gl-page-leave-active {
-  transition:
-    opacity 0.22s ease,
-    filter 0.22s ease;
-}
-.gl-page-enter-from {
-  opacity: 0;
-  transform: translate3d(0, 16px, 0);
-  filter: blur(6px);
-}
-.gl-page-leave-to {
-  opacity: 0;
-  filter: blur(4px);
-}
-/* 列表增删：<TransitionGroup name="gl-list"> */
-.gl-list-move,
-.gl-list-enter-active,
-.gl-list-leave-active {
-  transition:
-    opacity 0.5s var(--gl-ease-out),
-    transform 0.6s var(--gl-ease-out);
-}
-.gl-list-enter-from,
-.gl-list-leave-to {
-  opacity: 0;
-  transform: translate3d(0, 10px, 0);
-}
-.gl-list-leave-active {
-  position: absolute;
-}
-
-/* 配色切换的圆形揭示（View Transitions API，由 theme.ts 驱动） */
+/* ---------- View Transitions：光学棱镜光圈换肤 ---------- */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 9999;
+}
 
-/* ---------- 减少动态效果 ---------- */
+/* ---------- 戏剧化关键帧库 ---------- */
+@keyframes nb-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes nb-loading-bar {
+  from {
+    background-position: -60% 0, 0 0;
+  }
+  to {
+    background-position: 160% 0, 0 0;
+  }
+}
+
+@keyframes nb-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.955);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes nb-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes nb-code-pulse {
+  0% {
+    background-color: color-mix(in srgb, var(--pen) 26%, var(--marker));
+  }
+  50% {
+    background-color: color-mix(in srgb, var(--amber) 24%, var(--marker));
+  }
+  100% {
+    background-color: var(--marker);
+  }
+}
+
+@keyframes nb-strike-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes nb-revision-settle {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nb-seal-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.36) rotate(-6deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.95) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes nb-pop-badge {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.55;
+  }
+  65% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes nb-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes nb-bar-rise {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes nb-shimmer-sweep {
+  from {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  to {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+
+@keyframes nb-aurora-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(34px, -26px, 0) scale(1.1);
+  }
+}
+
+@keyframes nb-aurora-drift-2 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-28px, 28px, 0) scale(1.12);
+  }
+}
+
+@keyframes nb-beam-flow {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes nb-ring-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- 加载指示 ---------- */
+[class*="lucide-loader"] {
+  animation: nb-spin 1.1s linear infinite;
+}
+
+.loading[role="status"],
+.evidence-loading {
+  position: relative;
+  overflow: hidden;
+}
+.loading[role="status"]::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1.75rem);
+  left: 50%;
+  width: 8rem;
+  height: 2px;
+  border-radius: 99px;
+  translate: -50% 0;
+  background:
+    linear-gradient(90deg, transparent, var(--pen), transparent) 0 0 / 45% 100% no-repeat,
+    var(--rule);
+  animation: nb-loading-bar 1.35s var(--ease) infinite;
+}
+
+/* ---------- 双层光学棱镜追踪卡片（v-spotlight） ---------- */
+.fx-spotlight {
+  position: relative;
+  isolation: isolate;
+}
+.fx-spotlight::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  background: radial-gradient(
+    340px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    var(--spot-glow),
+    transparent 70%
+  );
+  transition: opacity 280ms var(--ease);
+}
+.fx-spotlight::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  background: radial-gradient(
+    220px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    var(--spot-border),
+    transparent 72%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  transition: opacity 260ms var(--ease);
+}
+.fx-spotlight.is-spot-hot::before,
+.fx-spotlight.is-spot-hot::after {
+  opacity: 1;
+}
+
+/* ---------- 精密光学对位十字准星装饰容器（.fx-plate） ---------- */
+.fx-plate {
+  position: relative;
+}
+.fx-plate-marks {
+  position: absolute;
+  inset: 6px;
+  pointer-events: none;
+  z-index: 3;
+}
+.fx-plate-marks i {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  opacity: 0.45;
+}
+.fx-plate-marks i::before,
+.fx-plate-marks i::after {
+  content: "";
+  position: absolute;
+  background: var(--pen);
+}
+.fx-plate-marks i::before {
+  left: 4px;
+  top: 0;
+  width: 1px;
+  height: 9px;
+}
+.fx-plate-marks i::after {
+  top: 4px;
+  left: 0;
+  width: 9px;
+  height: 1px;
+}
+.fx-plate-marks i:nth-child(1) { top: 0; left: 0; }
+.fx-plate-marks i:nth-child(2) { top: 0; right: 0; }
+.fx-plate-marks i:nth-child(3) { bottom: 0; left: 0; }
+.fx-plate-marks i:nth-child(4) { bottom: 0; right: 0; }
+
+/* ---------- 物理滑动激活胶囊 / 暗舱导航光标块（v-sliding-pill） ---------- */
+.fx-pill-host {
+  position: relative;
+  isolation: isolate;
+}
+.fx-pill-host > :not(.fx-sliding-pill) {
+  position: relative;
+  z-index: 1;
+}
+.fx-sliding-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+.fx-pill-host.is-segment-pill > .fx-sliding-pill {
+  border-radius: 5px;
+  background: var(--sheet);
+  border: 1px solid color-mix(in srgb, var(--pen) 24%, var(--rule-strong));
+  box-shadow: 0 2px 6px -1px rgb(14 24 33 / 0.1), 0 1px 2px rgb(var(--gl-c1-rgb) / 0.08);
+}
+html[data-theme="lamp"] .fx-pill-host.is-segment-pill > .fx-sliding-pill {
+  background: color-mix(in srgb, var(--pen) 18%, var(--sheet-2));
+  border-color: color-mix(in srgb, var(--pen) 40%, var(--rule-strong));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 3px 10px rgb(0 0 0 / 0.42);
+}
+.fx-pill-host.is-segment-pill > :is(.is-on, .active, .is-active, [aria-pressed="true"], [aria-selected="true"]) {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.fx-pill-host.is-sidebar-pill > .fx-sliding-pill {
+  border-radius: var(--r-ctl);
+  background: var(--sidebar-active-bg);
+  border: 1px solid var(--sidebar-active-border);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 6px 16px -4px rgb(0 0 0 / 0.28);
+}
+.fx-pill-host.is-sidebar-pill > .nav-item[aria-current="page"] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* ---------- 原生折叠块平滑展开 ---------- */
+@supports selector(::details-content) {
+  :root {
+    interpolate-size: allow-keywords;
+  }
+  :where(.workspace, dialog) details:not(.map-files)::details-content {
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      block-size 300ms var(--ease-expo),
+      opacity 240ms var(--ease),
+      content-visibility 300ms allow-discrete;
+  }
+  :where(.workspace, dialog) details:not(.map-files)[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+}
+
+/* ---------- 对话框戏剧化浮现 ---------- */
+dialog[open] {
+  animation: nb-dialog-in 320ms var(--ease-expo) both;
+}
+dialog[open]::backdrop {
+  backdrop-filter: blur(6px) saturate(135%);
+  animation: nb-backdrop-in 240ms var(--ease) both;
+}
+
+/* ---------- 克制轻快路由切换 ---------- */
+.gl-page-enter-active {
+  transition:
+    opacity 180ms var(--ease),
+    transform 180ms var(--ease);
+}
+.gl-page-leave-active {
+  transition:
+    opacity 110ms var(--ease),
+    transform 110ms var(--ease);
+}
+.gl-page-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.gl-page-leave-to {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+/* ---------- 顶栏主题切换图标旋转弹跃 ---------- */
+.theme-icon-enter-active,
+.theme-icon-leave-active {
+  transition:
+    transform 260ms var(--ease-spring),
+    opacity 180ms var(--ease);
+}
+.theme-icon-enter-from {
+  opacity: 0;
+  transform: rotate(-72deg) scale(0.55);
+}
+.theme-icon-leave-to {
+  opacity: 0;
+  transform: rotate(72deg) scale(0.55);
+}
+
+/* ---------- 数据谱图与印签动效辅助类 ---------- */
+.fx-bar-grow {
+  transform-origin: left center;
+  animation: nb-bar-grow 680ms var(--ease-expo) both;
+}
+.fx-bar-rise {
+  transform-origin: center bottom;
+  animation: nb-bar-rise 680ms var(--ease-expo) both;
+}
+.fx-badge-pop {
+  animation: nb-pop-badge 360ms var(--ease-spring) both;
+}
+.fx-seal-stamp {
+  animation: nb-seal-stamp 420ms var(--ease-expo) both;
+}
+.fx-beam-line {
+  stroke-dasharray: 6 3;
+  animation: nb-beam-flow 1.2s linear infinite;
+}
+
+/* 兜底兼容：任何残留 .gl-reveal 默认立即可见 */
+.gl-reveal {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+/* ---------- 唯一权威减少动态效果护栏（unlayered 最高层） ---------- */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-delay: 0ms !important;
-    animation-iteration-count: 1 !important;
+  *::after,
+  details::details-content {
+    animation: none !important;
+    transition: none !important;
     /* 必须精确为 0s：tests/e2e-design 断言 transitionDuration === "0s" */
     transition-duration: 0s !important;
     transition-delay: 0s !important;
     scroll-behavior: auto !important;
-  }
-  .gl-reveal,
-  .gl-split .gl-ch {
-    opacity: 1;
-    transform: none;
-    filter: none;
   }
 }

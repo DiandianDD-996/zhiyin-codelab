@@ -3,8 +3,6 @@ import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import AppCodeLab from './AppCodeLab.vue';
 import router from './router-codelab';
-import { spotlight } from './directives/spotlight';
-import { reveal } from './directives/reveal';
 // Consolidated 6-layer Glass Lab stylesheet architecture:
 // 1. tokens -> 2. legacy-base -> 3. base -> 4. components -> 5. coursework -> 6. motion
 import './styles/glass/tokens.css';
@@ -21,7 +19,5 @@ const pinia = createPinia();
 app.use(pinia);
 app.use(GlassLab);
 app.use(router);
-app.directive('spotlight', spotlight);
-app.directive('reveal', reveal);
 
 app.mount('#app');

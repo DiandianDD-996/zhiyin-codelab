@@ -124,7 +124,7 @@ pnpm test:postgres
 | tests                  | API、恶意输入、Agent 边界与浏览器回归                                |
 | docs                   | 部署门槛、评价、实施状态与来源说明                                   |
 
-采用 PostgreSQL SQL 迁移作为数据库结构的权威定义（最新至 `023_performance_indexes.sql`），业务查询全部使用参数化 SQL。运行结果按提交、规则和运行绑定；报告发布后不可改写。**真实模型接入排在 T08 基础可靠性之后**：T09 先验收一次性总结，T10 再接受控调查 Agent。旧代码中的 OpenAI-compatible `/chat/completions` 适配不代表 v2 模型链路已通过；无模型配置或模型失败时保留基础报告与教师发布路径。
+采用 PostgreSQL SQL 迁移作为数据库结构的权威定义（最新至 `026_intelligence_and_pool.sql`，共 26 个迁移、60 张业务表），业务查询全部使用参数化 SQL。运行结果按提交、规则和运行绑定；报告发布后不可改写。**真实模型接入排在 T08 基础可靠性之后**：T09 先验收一次性总结，T10 再接受控调查 Agent。旧代码中的 OpenAI-compatible `/chat/completions` 适配不代表 v2 模型链路已通过；无模型配置或模型失败时保留基础报告与教师发布路径。
 
 ## 开发与部署入口
 

@@ -90,9 +90,6 @@ select.studio-select:disabled { cursor: not-allowed; }
   select.studio-select option:disabled { color: var(--muted); opacity: .55; cursor: not-allowed; }
   select.studio-select optgroup { padding: .4rem 0; color: var(--muted); font-size: .8rem; }
 }
-@media (prefers-reduced-motion: reduce) {
-  select.studio-select, select.studio-select::picker-icon { transition: none; }
-}
 @media (forced-colors: active) {
   select.studio-select::picker(select) { border-color: CanvasText; }
   select.studio-select option:checked { outline: 1px solid Highlight; }

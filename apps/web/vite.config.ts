@@ -33,4 +33,32 @@ export default defineConfig({
     strictPort: false,
     proxy: { "/api": process.env.API_PROXY_TARGET ?? "http://127.0.0.1:3100" },
   },
+  build: {
+    target: 'es2022',
+    cssCodeSplit: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (normalized.includes('/node_modules/')) {
+            if (normalized.includes('/lucide-vue-next/')) return 'vendor-icons';
+            if (normalized.includes('/diff/')) return 'vendor-diff';
+            if (
+              normalized.includes('/@shikijs/core/') ||
+              normalized.includes('/@shikijs/engine-javascript/') ||
+              normalized.includes('/@shikijs/vscode-textmate/') ||
+              normalized.includes('/oniguruma-to-es/')
+            ) return 'vendor-shiki-core';
+            if (
+              normalized.includes('/vue/') ||
+              normalized.includes('/@vue/') ||
+              normalized.includes('/vue-router/') ||
+              normalized.includes('/pinia/')
+            ) return 'vendor-vue';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
 });

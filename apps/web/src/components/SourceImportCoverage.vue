@@ -27,8 +27,8 @@ const groups = computed(() => {
 </template>
 
 <style scoped>
-.import-coverage { padding: var(--space-md); border-inline-start: 3px solid var(--muted); margin-block: var(--space-md); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.import-coverage.needs-review { border-inline-start-color: var(--rust, var(--gl-control-line)); }
+.import-coverage { padding: var(--space-md); border: 1px solid var(--rule-strong); border-radius: var(--r-panel); background: var(--sheet-2); margin-block: var(--space-md); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.import-coverage.needs-review { border-color: color-mix(in srgb, var(--amber) 45%, var(--rule-strong)); background: var(--amber-tint); }
 .import-coverage p { margin-block: var(--space-xs); }
 .import-coverage button { min-height: 44px; white-space: normal; text-align: start; }
 </style>

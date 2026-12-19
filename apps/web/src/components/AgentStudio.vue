@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import StudioSelect from './StudioSelect.vue';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { ArrowUpRight, ArrowRight, Check, Sparkles, FileSearch, Square, Clock3, RotateCcw } from 'lucide-vue-next';
+import { computed, ref, watch } from 'vue';
+import { ArrowUpRight, ArrowRight, Check, FileSearch, Square, Clock3, RotateCcw } from 'lucide-vue-next';
 import type { CaseResult, FeedbackItem } from '@codelab/contracts/v2';
-import { analysisProgress, operationNames, operationStatusNames, type AnalysisRecord } from '../analysis-progress';
+import { analysisProgress, operationNames, operationStatusNames, type AnalysisRecord } from '../lib/review-analysis-progress';
+import { useLiveClock } from '../composables/useVisibilityPolling';
 interface Candidate { candidateId: string; feedback: FeedbackItem[] }
 const props = defineProps<{
   analyses: AnalysisRecord[]; candidates: Candidate[]; results: CaseResult[];
@@ -31,10 +32,7 @@ const statusLabels: Record<string,string> = { queued:'排队中', running:'调�
 const refs = computed(() => finding.value ? [...new Map(
   [...finding.value.observationEvidenceRefs, ...finding.value.causeEvidenceRefs].map(r => [`${r.scope}:${r.evidenceId}`, r])
 ).values()] : []);
-const now = ref(Date.now());
-let timer: ReturnType<typeof setInterval>;
-onMounted(() => { timer = setInterval(() => { if (!props.stale) now.value = Date.now(); }, 1000); });
-onUnmounted(() => clearInterval(timer));
+const now = useLiveClock(() => !!active.value && !props.stale);
 const elapsed = computed(() => {
   if (!record.value) return '—';
   const end = record.value.finished_at ? Date.parse(record.value.finished_at) : now.value;
@@ -47,17 +45,16 @@ const elapsed = computed(() => {
 <template>
   <section class="agent-studio" aria-labelledby="agent-studio-title" data-testid="agent-studio" :class="{ 'is-working': progress.animating }">
     <header class="studio-masthead">
-      <div class="studio-brand"><span class="studio-mark"><Sparkles aria-hidden="true" :size="18" /></span><span>知因 · Agent 调查台</span></div>
+      <div class="studio-brand"><span class="studio-mark"><FileSearch aria-hidden="true" :size="16" /></span><span>AI 候选调查 · {{ record?.strategy === 'summary' ? '单次证据汇总' : '按运行证据整理建议' }}</span></div>
       <span class="studio-status"><i class="ms-dot" :class="progress.animating ? 'is-rust' : 'is-off'" />{{ stale ? '连接待恢复' : record ? statusLabels[record.status] ?? '状态待确认' : '准备就绪' }}</span>
     </header>
     <div class="studio-stage">
       <div class="studio-intro">
-        <p class="studio-kicker">{{ record?.strategy === 'summary' ? '基于证据的一次性总结' : '从运行现象，到可解释的建议' }}</p>
         <h2 id="agent-studio-title">{{ progress.title }}</h2>
         <p class="studio-description" aria-live="polite">{{ progress.detail }}</p>
         <div class="studio-main-actions">
           <button class="studio-start" :disabled="busy || dirty || !!active || !available || stale" @click="emit('start')">
-            <Sparkles aria-hidden="true" :size="16" />{{ active ? '调查进行中' : record ? '发起新的 Agent 调查' : '开始 Agent 调查' }}<ArrowUpRight aria-hidden="true" :size="16" />
+            {{ active ? '调查进行中' : record ? '重新生成 AI 候选' : '生成 AI 候选' }}<ArrowUpRight aria-hidden="true" :size="16" />
           </button>
           <button v-if="active?.mode === 'reanalysis'" class="studio-cancel" :disabled="busy || stale" @click="emit('cancel')"><Square aria-hidden="true" :size="12" />取消分析</button>
           <a href="#review-evidence" class="studio-review-link">先看检查证据 <ArrowRight aria-hidden="true" :size="14" /></a>
@@ -125,7 +122,6 @@ const elapsed = computed(() => {
 .studio-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .studio-status i.lit { background: var(--accent); }
 .studio-stage { padding: var(--space-md); }
-.studio-kicker { color: var(--muted); font-size: var(--text-xs); margin-bottom: var(--space-2xs); }
 .studio-intro h2 { font-size: 1.5rem; margin-bottom: var(--space-xs); }
 .studio-description { color: var(--muted); max-width: 75ch; }
 .studio-main-actions, .finding-actions { display: flex; align-items: center; gap: var(--space-2xs); flex-wrap: wrap; margin-top: var(--space-sm); }
@@ -186,7 +182,6 @@ const elapsed = computed(() => {
 .studio-status { color: var(--on-ink-muted); font-family: var(--font-outlier); letter-spacing: .08em; }
 .studio-status .ms-dot { width: 7px; height: 7px; }
 .studio-stage { position: relative; padding-block: var(--space-lg) var(--space-md); padding-inline: 0; }
-.studio-kicker { font-family: var(--font-outlier); letter-spacing: .18em; color: var(--accent); }
 .studio-intro h2 { font-family: var(--font-display); font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2.1rem); font-weight: 600; letter-spacing: .01em; line-height: 1.35; animation: studio-rise .8s var(--ease-out-expo) both; }
 .studio-description { animation: studio-fade .8s var(--ease-out) .12s both; }
 .studio-start, .studio-adopt { position: relative; isolation: isolate; overflow: hidden; border-radius: 0; transition: border-color 420ms var(--ease-out), color 420ms var(--ease-out); }
@@ -199,7 +194,7 @@ const elapsed = computed(() => {
 .studio-cancel { border-radius: 0; }
 .studio-review-link { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-line); text-underline-offset: 5px; }
 .studio-review-link:hover { color: var(--accent); text-decoration-color: currentColor; }
-.studio-hint { border-left: 2px solid var(--warning); padding-left: var(--space-xs); }
+.studio-hint { padding: 8px 12px; border-radius: var(--r-ctl); background: var(--amber-tint); color: var(--ink); }
 .studio-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 0; padding: 0; background: transparent; border-block: 1px solid var(--ink); }
 .studio-metrics > span { flex-direction: column; align-items: flex-start; gap: .2rem; padding: var(--space-sm) var(--space-sm) var(--space-sm) 0; font-family: var(--font-outlier); letter-spacing: .06em; }
 .studio-metrics > span + span { padding-left: var(--space-sm); border-left: 1px dashed var(--ink-line); }
@@ -233,7 +228,7 @@ const elapsed = computed(() => {
 .finding-body > div { animation: studio-rise .6s var(--ease-out-expo) both; }
 .finding-body > div:nth-child(2) { animation-delay: .08s; } .finding-body > div:nth-child(3) { animation-delay: .16s; }
 .finding-label { font-family: var(--font-outlier); letter-spacing: .14em; color: var(--accent); }
-.finding-next { border-top: 1px dashed var(--ink-line); border-left: 2px solid var(--ink); padding-left: var(--space-sm); }
+.finding-next { border-top: 1px dashed var(--ink-line); padding: var(--space-xs) var(--space-sm); border-radius: var(--r-ctl); background: var(--sheet-2); }
 .finding-evidence button { border-radius: 0; }
 .studio-inspect { border-radius: 0; }
 .studio-footnote { padding-inline: 0; border-top: 1px solid var(--ink); font-family: var(--font-outlier); letter-spacing: .04em; }
@@ -246,15 +241,10 @@ const elapsed = computed(() => {
   .studio-metrics .metrics-note { grid-column: 1 / -1; max-width: none; }
   .studio-metrics strong { font-size: 1.35rem; }
 }
-.agent-studio { padding: var(--space-md); border: 1px solid var(--gl-line); border-radius: var(--gl-r-xl); background: linear-gradient(160deg,rgb(var(--gl-text-rgb) / .06),transparent 55%),var(--gl-glass); box-shadow: var(--gl-inner-hl),var(--gl-shadow-sm); backdrop-filter: blur(20px) saturate(150%); }
-.studio-start, .studio-adopt, .studio-cancel, .focus-items button, .finding-tabs button, .finding-evidence button, .studio-inspect { border-radius: var(--gl-r-pill); }
+.agent-studio { padding: var(--sp-5); border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--sheet); box-shadow: none; }
+.studio-start, .studio-adopt, .studio-cancel, .focus-items button, .finding-tabs button, .finding-evidence button, .studio-inspect { border-radius: var(--r-ctl); }
 .studio-start::before, .studio-adopt::before { content: none; }
-.studio-metrics, .studio-focus, .studio-findings, .studio-footnote, .studio-trace-empty { border-color: var(--gl-line); }
-.studio-metrics > span + span { border-left-style: solid; border-left-color: var(--gl-line); }
-.finding-next { border-color: var(--gl-line); }
-@media (prefers-reduced-transparency: reduce) { .agent-studio { background: var(--gl-solid); backdrop-filter: none; } }
-@media (prefers-reduced-motion: reduce) {
-  .agent-studio *, .agent-studio *::before, .agent-studio *::after { animation: none !important; transition: none !important; }
-  .studio-start::before, .studio-adopt::before { transition: none; }
-}
+.studio-metrics, .studio-focus, .studio-findings, .studio-footnote, .studio-trace-empty { border-color: var(--rule); }
+.studio-metrics > span + span { border-left-style: solid; border-left-color: var(--rule); }
+.finding-next { border-color: var(--rule); }
 </style>

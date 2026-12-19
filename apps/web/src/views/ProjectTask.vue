@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Plus, Upload, Users, Award, Sparkles, Check } from 'lucide-vue-next';
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Plus, Upload, Users, Award, Check } from 'lucide-vue-next';
 import { apiV2, useSession } from '../api';
 import StudioSearch from '../components/StudioSearch.vue';
 import StudioSelect from '../components/StudioSelect.vue';
 import { accountDisplayName } from '../lib/account-display';
 import ProjectSubmissionReview from '../components/ProjectSubmissionReview.vue';
+import WorkspaceSkeleton from '../components/WorkspaceSkeleton.vue';
 import type { ProjectTaskData, ProjectSubmission } from '../project-task-types';
 
 const route = useRoute();
@@ -161,7 +162,7 @@ onUnmounted(() => { disposed = true; readSequence++; writeController?.abort(); }
     <p v-if="message" class="notice" role="status">{{ message }}</p>
     <template v-if="data">
       <header class="task-heading">
-        <div><div class="task-heading-meta"><span class="eyebrow">开放项目实训</span><span class="deadline-label" :class="{ passed: deadlinePassed }">{{ data.task.dueAt ? `提交截止 ${date(data.task.dueAt)}` : '持续开放提交' }}</span></div><h1>{{ data.task.title }}</h1><p class="muted">{{ teacher ? '从项目导读进入评阅，结合具体实现与同伴建议给出反馈。' : '完成项目、交流实现，把本次反馈带进下一次修改。' }}</p></div>
+        <div><div class="task-heading-meta"><span class="nb-tag info">开放项目实训</span><span class="deadline-label" :class="{ passed: deadlinePassed }">{{ data.task.dueAt ? `提交截止 ${date(data.task.dueAt)}` : '持续开放提交' }}</span></div><h1>{{ data.task.title }}</h1><p class="muted">{{ teacher ? '从项目导读进入评阅，结合具体实现与同伴建议给出反馈。' : '完成项目、交流实现，把本次反馈带进下一次修改。' }}</p></div>
         <div class="actions"><button :disabled="loading || !!busy" @click="load">{{ loading ? '正在刷新…' : '刷新' }}</button><button v-if="!teacher" class="primary" :disabled="!!busy" :aria-expanded="submitting" @click="submitting = !submitting"><Plus aria-hidden="true" :size="16" />{{ mySubmissions.length ? '提交改进版本' : '提交我的项目' }}</button></div>
       </header>
       <div v-if="!teacher && latestMine" class="my-submission-status"><span class="my-status-label"><Check aria-hidden="true" :size="15" />已提交第 {{ latestMine.version }} 版</span><span>{{ latestMine.evaluation?.outcome === 'needs_revision' ? '教师建议继续改进，查看反馈后再完善作品。' : latestMine.evaluation?.outcome === 'achieved' ? '教师已确认达到任务目标，可以继续学习同伴的实现。' : '作品已进入本班评阅，可随时查看导读和反馈。' }}</span><button type="button" @click="changeTab('submissions'); listFilter = 'mine'; selectedId = latestMine!.id">查看我的作品<ArrowRight aria-hidden="true" :size="14" /></button></div>
@@ -182,24 +183,24 @@ onUnmounted(() => { disposed = true; readSequence++; writeController?.abort(); }
       </form>
       <nav class="task-navigation" aria-label="实训任务内容"><button :aria-pressed="tab === 'overview'" @click="changeTab('overview')"><BookOpen aria-hidden="true" :size="17" />任务要求</button><button :aria-pressed="tab === 'submissions'" @click="changeTab('submissions')"><Users aria-hidden="true" :size="17" />作品与互评<span>{{ data.submissions.length }}</span></button><button :aria-pressed="tab === 'showcase'" @click="changeTab('showcase')"><Award aria-hidden="true" :size="17" />优秀作品<span>{{ data.showcase.length }}</span></button></nav>
       <section v-if="tab === 'overview'" class="task-brief">
-        <div class="brief-copy"><span class="brief-kicker">任务说明</span><h2>这次要完成什么</h2><p class="task-requirements">{{ data.task.description || '教师尚未填写额外说明。' }}</p><div class="brief-submit"><div><strong>{{ teacher ? '要求明确后，就可以开始评阅' : '准备好作品，就从这里提交' }}</strong><p>支持上传项目 ZIP 或关联已有项目。提交不会发起 AI 调用。</p></div><button v-if="!teacher" class="primary" @click="submitting = true"><Upload aria-hidden="true" :size="16" />{{ mySubmissions.length ? '提交改进版本' : '提交我的项目' }}</button><button v-else @click="changeTab('submissions')">查看学生作品 <ArrowUpRight aria-hidden="true" :size="16" /></button></div><details class="participation-guide"><summary>提交之后，怎样参与学习与评价？</summary><ol><li>作者或教师可生成并确认 AI 导读，全班围绕同一份报告理解项目。</li><li>写下一个具体优点和一个改进建议，也可以推荐值得学习的作品。</li><li>教师结合实现与同伴意见发布反馈，在作者同意后确认优秀作品。</li><li>根据反馈提交改进版本，保留每次修改的说明。</li></ol></details></div>
-        <aside class="rubric-list"><span class="brief-kicker">共同的评价依据</span><h3>评价参考</h3><p class="muted small">先理解实现，再给出有依据的建议。</p><article v-for="(criterion, index) in data.task.rubric" :key="criterion.id"><span>0{{ index + 1 }}</span><div><h4>{{ criterion.title }}</h4><p>{{ criterion.description }}</p></div></article><p class="rubric-note">AI 辅助理解项目，教师确认最终反馈。推荐与评价围绕本次提交版本展开。</p></aside>
+        <div class="brief-copy"><h2>这次要完成什么</h2><p class="task-requirements">{{ data.task.description || '教师尚未填写额外说明。' }}</p><div class="brief-submit"><div><strong>{{ teacher ? '要求明确后，就可以开始评阅' : '准备好作品，就从这里提交' }}</strong><p>支持上传项目 ZIP 或关联已有项目。提交不会发起 AI 调用。</p></div><button v-if="!teacher" class="primary" @click="submitting = true"><Upload aria-hidden="true" :size="16" />{{ mySubmissions.length ? '提交改进版本' : '提交我的项目' }}</button><button v-else @click="changeTab('submissions')">查看学生作品 <ArrowUpRight aria-hidden="true" :size="16" /></button></div><details class="participation-guide"><summary>提交之后，怎样参与学习与评价？</summary><ol><li>作者或教师可生成并确认 AI 导读，全班围绕同一份报告理解项目。</li><li>写下一个具体优点和一个改进建议，也可以推荐值得学习的作品。</li><li>教师结合实现与同伴意见发布反馈，在作者同意后确认优秀作品。</li><li>根据反馈提交改进版本，保留每次修改的说明。</li></ol></details></div>
+        <aside class="rubric-list"><h3>评价参考</h3><p class="muted small">先理解实现，再给出有依据的建议。</p><article v-for="(criterion, index) in data.task.rubric" :key="criterion.id"><span>0{{ index + 1 }}</span><div><h4>{{ criterion.title }}</h4><p>{{ criterion.description }}</p></div></article><p class="rubric-note">AI 辅助理解项目，教师确认最终反馈。推荐与评价围绕本次提交版本展开。</p></aside>
       </section>
       <section v-else class="work-collection">
-        <div class="section-heading"><div><h2>{{ tab === 'showcase' ? '把优秀做法，变成下一次灵感' : teacher ? '从理解作品，到给出反馈' : '看看同学如何完成这次任务' }}</h2><p class="muted small">{{ tab === 'showcase' ? '教师确认、作者同意展示的作品。阅读现有导读不会调用模型。' : teacher ? `${pendingCount} 份最新作品待反馈；同伴推荐供选优参考。` : '先理解项目，再写下一个具体优点和一个可行动的建议。' }}</p></div></div>
+        <div class="section-heading"><div><h2>{{ tab === 'showcase' ? '优秀作品' : teacher ? '学生提交与反馈' : '同班提交作品' }}</h2><p class="muted small">{{ tab === 'showcase' ? '教师确认、作者同意展示的作品。阅读现有导读不会调用模型。' : teacher ? `${pendingCount} 份最新作品待反馈；同伴推荐供选优参考。` : '先理解项目，再写下一个具体优点和一个可行动的建议。' }}</p></div></div>
         <div class="collection-toolbar"><StudioSearch v-model="search" label="搜索项目或同学" /><div v-if="tab === 'submissions'" class="submission-filters" role="group" aria-label="按作品状态筛选"><button type="button" :aria-pressed="listFilter === 'all'" @click="listFilter = 'all'">全部提交版本</button><button v-if="teacher" type="button" :aria-pressed="listFilter === 'pending'" @click="listFilter = 'pending'">待教师反馈</button><button v-else type="button" :aria-pressed="listFilter === 'mine'" @click="listFilter = 'mine'">我的提交</button></div><span class="collection-count muted small" aria-live="polite">{{ filtered.length }} 份作品</span></div>
-        <div v-if="!collection.length" class="empty"><Award aria-hidden="true" v-if="tab === 'showcase'" :size="30" /><BookOpen aria-hidden="true" v-else :size="30" /><h3>{{ tab === 'showcase' ? '优秀作品将在这里沉淀' : '第一份作品，等待提交' }}</h3><p>{{ tab === 'showcase' ? '作品获得作者展示授权，并由教师确认后会出现在这里。' : '提交后，AI 导读、同伴建议和教师反馈会围绕同一份作品展开。' }}</p></div>
+        <div v-if="!collection.length" class="empty"><h3>{{ tab === 'showcase' ? '暂无优秀作品' : '尚无提交作品' }}</h3><p>{{ tab === 'showcase' ? '作品获得作者展示授权，并由教师确认后会出现在这里。' : '提交后，AI 导读、同伴建议和教师反馈会围绕同一份作品展开。' }}</p></div>
         <div v-else class="work-layout">
           <aside class="submission-list" aria-label="选择作品">
             <p v-if="!filtered.length" class="muted">没有符合条件的作品。</p>
-            <button v-for="item in filtered" :key="item.id" class="submission-row" :class="{ selected: selectedId === item.id }" :aria-pressed="selectedId === item.id" @click="selectedId = item.id"><span class="row-heading"><strong>{{ item.projectName }}</strong><Award v-if="item.evaluation?.featured" :size="16" aria-label="优秀作品" /></span><span>{{ accountDisplayName(item.studentName) }} · 第 {{ item.version }} 版<span v-if="item.userId === session.user?.id"> · 我</span></span><small>{{ date(item.createdAt) }}{{ item.late ? ' · 迟交' : '' }}</small><span class="row-meta">{{ item.reviewCount }} 条同伴评价 · {{ item.recommendations }} 人推荐</span><span class="row-badges"><span v-if="item.analysisId" class="row-state"><Sparkles aria-hidden="true" :size="12" />AI 导读</span><span v-if="item.evaluation?.outcome === 'needs_revision'" class="row-state revision">待改进</span><span v-else-if="item.evaluation?.outcome === 'achieved'" class="row-state achieved">已达标</span><span v-else class="row-state pending">待反馈</span></span></button>
+            <button v-for="item in filtered" :key="item.id" class="submission-row" :class="{ selected: selectedId === item.id }" :aria-pressed="selectedId === item.id" @click="selectedId = item.id"><span class="row-heading"><strong>{{ item.projectName }}</strong><Award v-if="item.evaluation?.featured" :size="16" aria-label="优秀作品" /></span><span>{{ accountDisplayName(item.studentName) }} · 第 {{ item.version }} 版<span v-if="item.userId === session.user?.id"> · 我</span></span><small>{{ date(item.createdAt) }}{{ item.late ? ' · 迟交' : '' }}</small><span class="row-meta">{{ item.reviewCount }} 条同伴评价 · {{ item.recommendations }} 人推荐</span><span class="row-badges"><span v-if="item.analysisId" class="row-state">AI 导读</span><span v-if="item.evaluation?.outcome === 'needs_revision'" class="row-state revision">待改进</span><span v-else-if="item.evaluation?.outcome === 'achieved'" class="row-state achieved">已达标</span><span v-else class="row-state pending">待反馈</span></span></button>
           </aside>
           <ProjectSubmissionReview v-if="selectedId" :key="selectedId" :submission-id="selectedId" :rubric="data.task.rubric" @changed="load" />
           <p v-else class="muted">选择一份作品开始阅读。</p>
         </div>
       </section>
     </template>
-    <p v-else-if="loading" role="status">正在读取实训任务…</p>
+    <WorkspaceSkeleton v-else-if="loading" variant="detail" label="正在读取实训任务…" />
   </div>
 </template>
 
@@ -209,7 +210,6 @@ onUnmounted(() => { disposed = true; readSequence++; writeController?.abort(); }
 .task-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-md); padding-block: var(--space-sm) var(--space-md); }
 .task-heading > div:first-child { min-width: 0; }
 .task-heading h1 { margin: var(--space-xs) 0; }
-.eyebrow { color: var(--accent-ink); font-size: var(--text-xs); letter-spacing: .08em; }
 .task-heading p { margin: 0; font-size: var(--text-sm); line-height: 1.8; }
 .task-heading-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
 .deadline-label { font-size: var(--text-xs); color: var(--muted); border-left: 1px solid var(--line); padding-left: .65rem; }
@@ -224,8 +224,7 @@ onUnmounted(() => { disposed = true; readSequence++; writeController?.abort(); }
 .task-navigation span { color: var(--muted); font-size: .6875rem; background: var(--surface); border-radius: .3rem; min-width: 1.35rem; padding: .1rem .3rem; }
 .task-brief { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(15rem,1fr); gap: var(--space-xl); align-items: start; }
 .brief-copy { min-width: 0; }
-.brief-kicker { font-size: .6875rem; color: var(--accent-ink); letter-spacing: .05em; }
-.brief-copy h2 { margin: .5rem 0 var(--space-sm); }
+.brief-copy h2 { margin: 0 0 var(--space-sm); }
 .task-requirements { white-space: pre-wrap; max-width: 75ch; line-height: 1.95; font-size: var(--text-sm); margin-bottom: var(--space-lg); }
 .brief-submit { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-sm); padding-block: var(--space-md); border-top: 1px solid var(--line); }
 .brief-submit strong { font-size: var(--text-sm); font-weight: 600; }
@@ -260,7 +259,7 @@ onUnmounted(() => { disposed = true; readSequence++; writeController?.abort(); }
 .work-layout { display: grid; grid-template-columns: minmax(13rem, .64fr) minmax(0, 2fr); gap: var(--space-lg); align-items: start; margin-top: var(--space-md); }
 .submission-list { min-width: 0; display: grid; gap: .4rem; max-height: min(52rem, 90vh); overflow-y: auto; padding: 3px; margin: -3px; scrollbar-width: thin; }
 .submission-row { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: .35rem; text-align: left; padding: var(--space-sm); width: 100%; background: transparent; border: 1px solid transparent; overflow-wrap: anywhere; border-radius: .75rem; }
-.submission-row.selected { background: var(--paper); border-color: color-mix(in oklch, var(--accent) 35%, var(--line)); box-shadow: inset 3px 0 0 var(--accent); }
+.submission-row.selected { background: var(--pen-tint); border-color: color-mix(in srgb, var(--pen) 40%, var(--rule-strong)); box-shadow: var(--shadow-ctl); }
 .row-heading { display: flex; justify-content: space-between; gap: var(--space-2xs); color: var(--ink); }
 .row-heading strong { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); font-weight: 600; line-height: 1.6; }
 .row-heading svg { color: var(--accent-ink); margin-top: .15rem; }

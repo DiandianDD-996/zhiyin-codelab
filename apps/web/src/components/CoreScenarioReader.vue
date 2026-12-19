@@ -62,7 +62,7 @@ ul { list-style: none; padding: 0; margin: 0; }
 button { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-height: 44px; max-width: 100%; padding: .5rem 0; border: 0; background: transparent; color: var(--accent); text-align: left; }
 button span { overflow-wrap: anywhere; min-width: 0; }
 .lines { white-space: nowrap; color: var(--muted); }
-.unverified { border-left: 2px solid var(--warning); padding-left: .8rem; line-height: 1.8; }
+.unverified { padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent); border-radius: var(--r-ctl); background: var(--amber-tint); line-height: 1.8; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 760px) { header { display: block; } .scene-choice { max-width: none; margin-bottom: 1rem; } }
 </style>
