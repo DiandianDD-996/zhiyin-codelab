@@ -125,12 +125,10 @@ test("separate facts, judgment, confirmation, publication and historical correct
   await expect(expired).toHaveCount(0);
   await expect(page.getByLabel('建议的下一步')).toHaveValue('ui_fixture：本地冲突草稿需要保留');
   await expect(page.getByRole('button',{name:'保存修改',exact:true})).toBeEnabled();
-  const leaveDialog = page.waitForEvent('dialog');
-  const leaveClick = page.getByRole('link', {name:'← 返回任务',exact:true}).click();
-  const warning = await leaveDialog;
-  expect(warning.message()).toContain('未保存');
-  await warning.dismiss();
-  await leaveClick;
+  await page.getByRole('link', {name:'← 返回任务',exact:true}).click();
+  const leaveDialog = page.getByRole('dialog', { name: '有未保存的评阅内容' });
+  await expect(leaveDialog).toContainText('未保存');
+  await leaveDialog.getByRole('button', { name: '留在此页', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(runPath + '$'));
   await expect(page.getByLabel('建议的下一步')).toHaveValue('ui_fixture：本地冲突草稿需要保留');
   await otherTeacher.getByLabel('建议的下一步').fill('ui_fixture：另一窗口已保存的新内容');
@@ -165,10 +163,8 @@ test("separate facts, judgment, confirmation, publication and historical correct
   otherTeacher.on('request', request => {
     if (request.url().endsWith('/session/logout')) logoutRequests++;
   });
-  const logoutWarning = otherTeacher.waitForEvent('dialog');
-  const logoutClick = otherTeacher.getByRole('button',{name:'退出登录',exact:true}).filter({visible:true}).click();
-  await (await logoutWarning).dismiss();
-  await logoutClick;
+  await otherTeacher.getByRole('button',{name:'退出登录',exact:true}).filter({visible:true}).click();
+  await otherTeacher.getByRole('dialog',{name:'有未保存的评阅内容'}).getByRole('button',{name:'留在此页',exact:true}).click();
   expect(logoutRequests).toBe(0);
   await expect(publicEvidence).toBeChecked({checked:!wasChecked});
   await publicEvidence.setChecked(wasChecked);
@@ -212,8 +208,8 @@ test("separate facts, judgment, confirmation, publication and historical correct
   await refreshDialog.accept();
   await refreshing;
   // Refresh now retains browser recovery data; explicitly discard this test's draft.
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button',{name:'删除本机草稿副本',exact:true}).click();
+  await page.getByRole('dialog',{name:'删除本机草稿'}).getByRole('button',{name:'确认删除',exact:true}).click();
   await page.locator(".analysis-drawer > summary").click();
   await expect(page.getByRole("button",{name:"重新分析存档",exact:true})).toBeEnabled();
   await page.getByLabel('对照已有分析（可选）', { exact: true }).selectOption(firstAnalysis.analysisAttemptId);
@@ -352,10 +348,8 @@ test("separate facts, judgment, confirmation, publication and historical correct
   await page.reload();
   await expect(page.getByRole('region',{name:'发布前待办'})).toContainText('请填写更正原因');
   await page.getByLabel('更正原因',{exact:true}).fill('ui_fixture：尚未提交的更正说明');
-  const reasonWarning = page.waitForEvent('dialog');
-  const reasonLeave = page.getByRole('link',{name:'← 返回任务',exact:true}).click();
-  await (await reasonWarning).dismiss();
-  await reasonLeave;
+  await page.getByRole('link',{name:'← 返回任务',exact:true}).click();
+  await page.getByRole('dialog',{name:'有未保存的评阅内容'}).getByRole('button',{name:'留在此页',exact:true}).click();
   await expect(page.getByLabel('更正原因',{exact:true})).toHaveValue('ui_fixture：尚未提交的更正说明');
   await page.getByLabel('更正原因',{exact:true}).fill('');
   await expect(

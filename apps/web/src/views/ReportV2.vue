@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import StudioSelect from '../components/StudioSelect.vue';
-import AnimatedNumber from '../components/AnimatedNumber.vue';
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { apiV2, useSession } from "../api";
@@ -15,11 +14,23 @@ import type {
 } from "@codelab/contracts/v2";
 import { canonicalJson } from "@codelab/contracts/v2";
 import AgentStudio from '../components/AgentStudio.vue';
+import ConfirmDialog from '../components/ConfirmDialog.vue';
 import PersonalModelDialog from '../components/PersonalModelDialog.vue';
 import PublicationComparison from '../components/PublicationComparison.vue';
+import ReviewAnalysisDrawer from '../components/review/ReviewAnalysisDrawer.vue';
+import ReviewComparisonDrawer from '../components/review/ReviewComparisonDrawer.vue';
+import ReviewDraftRecoveryPanel from '../components/review/ReviewDraftRecoveryPanel.vue';
+import ReviewPublicationPanel from '../components/review/ReviewPublicationPanel.vue';
 import { reviewDraftStore, type ReviewDraft } from '../review-draft-storage';
 import { useReviewMutation } from '../composables/useReviewMutation';
-import { operationLabels, operationStates } from '../lib/report-v2-labels';
+import { useVisibilityPolling } from '../composables/useVisibilityPolling';
+import type {
+  ReviewV2Payload,
+  RunComparisonPayload,
+  RunV2Record,
+  TeacherJudgmentDraft,
+} from '../lib/types/review';
+const confirmDialog = ref<InstanceType<typeof ConfirmDialog>>();
 const modelDialog = ref<InstanceType<typeof PersonalModelDialog>>();
 async function refreshModelAvailability() {
   // Preserve unsaved teacher edits when model settings change.
@@ -32,8 +43,8 @@ const route = useRoute(),
   session = useSession();
 const exactPublicationId = String(route.params.publicationId ?? "");
 const runId = ref(String(route.params.id ?? "")),
-  run = ref<any>(null),
-  review = ref<any>(null),
+  run = ref<RunV2Record | null>(null),
+  review = ref<ReviewV2Payload | null>(null),
   publication = ref<Publication | null>(null);
 const error = ref(""),
   message = ref(""),
@@ -96,8 +107,15 @@ function keepRecoveredCopy() {
   if (!recoverableDraft.value || preservedDrafts.value.length >= 10) return;
   preservedDrafts.value.push(recoverableDraft.value); recoverableDraft.value = null; persistDraft();
 }
-function discardLocalDraft() {
-  if (!window.confirm('删除此报告在本机保留的草稿和副本？服务器报告不会改变。')) return;
+async function discardLocalDraft() {
+  const accepted = await confirmDialog.value?.confirm({
+    title: "删除本机草稿",
+    message: "删除此报告在本机保留的草稿和副本？服务器报告不会改变。",
+    confirmLabel: "确认删除",
+    cancelLabel: "保留草稿",
+    tone: "danger",
+  });
+  if (!accepted) return;
   recoverableDraft.value = null; preservedDrafts.value = []; persistDraft();
 }
 function noteSessionFailure(e: unknown) {
@@ -117,14 +135,11 @@ function downloadCurrentDraft() {
     feedback:JSON.parse(JSON.stringify(feedback.value)),judgments:JSON.parse(JSON.stringify(judgments.value)),
     publicEvidenceIds:[...publicIds.value],correctionReason:correctionReason.value});
 }
-const preservedDrafts = ref<Array<{
-  id: string; revisionId: string; savedAt: string; feedback: FeedbackItem[];
-  judgments: Record<string, any>; publicEvidenceIds: string[]; correctionReason: string;
-}>>([]);
+const preservedDrafts = ref<ReviewDraft[]>([]);
 let analysisPolling = false;
 let analysisPollController: AbortController | undefined;
 const feedback = ref<FeedbackItem[]>([]),
-  judgments = ref<Record<string, any>>({}),
+  judgments = ref<Record<string, TeacherJudgmentDraft>>({}),
   publicIds = ref<string[]>([]),
   correctionReason = ref("");
 const publicSelectionBaseline = ref<string | null>(null);
@@ -156,7 +171,7 @@ function clearEvidence() {
   evidenceDisplay.value = null;
 }
 const supersededByPublicationId = ref<string | null>(null);
-const comparison = ref<any>(null);
+const comparison = ref<RunComparisonPayload | null>(null);
 const comparisonError = ref("");
 const changeLabels: Record<string, string> = {
   resolved: "已修复",
@@ -165,16 +180,21 @@ const changeLabels: Record<string, string> = {
   unchanged: "保持满足",
   unknown: "无法判断变化",
 };
-let timer: ReturnType<typeof setInterval>;
 let publicSelectionInitialized = false;
 const teacher = computed(
   () => session.user?.role === "teacher" && !exactPublicationId,
 );
-const rule = computed<RuleSnapshot | null>(() =>
-  teacher.value ? review.value?.rule : publication.value?.snapshot.ruleSnapshot,
+const rule = computed<RuleSnapshot | null>(
+  () =>
+    (teacher.value
+      ? review.value?.rule
+      : publication.value?.snapshot.ruleSnapshot) ?? null,
 );
-const revision = computed<ReportRevision | null>(() =>
-  teacher.value ? review.value?.revision : publication.value?.snapshot.revision,
+const revision = computed<ReportRevision | null>(
+  () =>
+    (teacher.value
+      ? review.value?.revision
+      : publication.value?.snapshot.revision) ?? null,
 );
 const editable = computed(
   () =>
@@ -216,12 +236,12 @@ const evidence = computed<Evidence[]>(() =>
     ? [
         ...(review.value?.baseManifest?.evidence ?? []),
         ...(review.value?.supplementalManifests ?? [])
-          .filter((m: any) =>
+          .filter((m) =>
             revision.value?.selectedSupplementalManifestIds.includes(
               m.manifestId,
             ),
           )
-          .flatMap((m: any) => m.evidence),
+          .flatMap((m) => m.evidence),
       ]
     : (publication.value?.snapshot.publicEvidence ?? []),
 );
@@ -238,9 +258,9 @@ const publishableEvidence = computed(() =>
 );
 const unselectedSupplementalEvidence = computed<Evidence[]>(() => teacher.value
   ? (review.value?.supplementalManifests ?? [])
-      .filter((m:any) => !revision.value?.selectedSupplementalManifestIds.includes(m.manifestId))
-      .flatMap((m:any) => m.evidence)
-      .filter((e:Evidence) => e.criterionId === selected.value && e.phase === 'probe')
+      .filter((m) => !revision.value?.selectedSupplementalManifestIds.includes(m.manifestId))
+      .flatMap((m) => m.evidence)
+      .filter((e: Evidence) => e.criterionId === selected.value && e.phase === 'probe')
   : []);
 const confirmation = (criterionId: string) =>
   revision.value?.confirmations.some(
@@ -288,10 +308,10 @@ function resetDraft() {
   for (const criterion of criteria.value) {
     const targets =
       criterion.mode === "manual"
-        ? [{ key: criterion.criterionId, targetType: "manualCriterion" }]
+        ? [{ key: criterion.criterionId, targetType: "manualCriterion" as const }]
         : results.value
             .filter((r) => r.criterionId === criterion.criterionId)
-            .map((r) => ({ key: r.caseId, targetType: "case" }));
+            .map((r) => ({ key: r.caseId, targetType: "case" as const }));
     for (const target of targets) {
       const old = revision.value?.teacherJudgments.find(
         (j) => j.targetId === target.key && j.targetType === target.targetType,
@@ -347,7 +367,7 @@ async function load() {
     runId.value = publication.value!.runId;
   }
   run.value = await apiV2(`/runs/${runId.value}`);
-  if (teacher.value && run.value.baseSealed) {
+  if (teacher.value && run.value?.baseSealed) {
     review.value = await apiV2(`/runs/${runId.value}/review`);
     comparisonError.value = "";
     try {
@@ -358,7 +378,7 @@ async function load() {
   } else if (
     !teacher.value &&
     !exactPublicationId &&
-    run.value.report.latestPublication
+    run.value?.report?.latestPublication
   )
     publication.value = (
       await apiV2(
@@ -414,7 +434,7 @@ function downloadPreservedDraft(draft: (typeof preservedDrafts.value)[number]) {
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
 const activeAnalysis = computed(() =>
-  review.value?.analyses?.find((a: any) =>
+  review.value?.analyses?.find((a) =>
     ["queued", "running"].includes(a.status),
   ),
 );
@@ -463,7 +483,7 @@ async function exportPair(analysisId: string) {
 const pairedWithAnalysisId = ref("");
 const pairOptions = computed(() =>
   (review.value?.analyses ?? []).filter(
-    (a: any) =>
+    (a) =>
       a.mode === "reanalysis" &&
       a.base_input_hash &&
       a.strategy !== analysisStrategy.value &&
@@ -508,7 +528,7 @@ async function reanalyze() {
     });
     analysisRequest = undefined;
     const fresh = await apiV2(`/runs/${runId.value}/review`);
-    review.value.analyses = fresh.analyses;
+    if (review.value) review.value.analyses = fresh.analyses;
     message.value = ["queued", "running"].includes(outcome.analysis.status)
       ? "重新分析已排队，将生成独立候选，不会改动当前报告。"
       : "已找到上次请求的结果，没有重复发起分析。";
@@ -523,7 +543,7 @@ async function cancelAnalysis() {
       request({}),
     );
     const fresh = await apiV2(`/runs/${runId.value}/review`);
-    review.value.analyses = fresh.analyses;
+    if (review.value) review.value.analyses = fresh.analyses;
     message.value = "分析已取消；已领取的资源会继续清理，当前报告保持不变。";
   });
 }
@@ -567,7 +587,7 @@ async function save() {
   });
 }
 async function confirmItem() {
-  if (dirty.value || !editable.value || recoverableDraft.value) return;
+  if (dirty.value || !editable.value || recoverableDraft.value || !review.value) return;
   await act(async () => {
     await mutate(
       `/runs/${runId.value}/review/confirm`,
@@ -576,7 +596,7 @@ async function confirmItem() {
         items: [
           {
             criterionId: selected.value,
-            contentHash: review.value.criterionContentHashes[selected.value],
+            contentHash: review.value!.criterionContentHashes[selected.value],
           },
         ],
       }),
@@ -610,9 +630,9 @@ async function publish() {
   });
 }
 async function createCorrection() {
-  if (dirty.value || recoverableDraft.value) return;
+  if (dirty.value || recoverableDraft.value || !review.value?.latestPublication) return;
   await act(async () => {
-    const latest = review.value.latestPublication.publicationId;
+    const latest = review.value!.latestPublication!.publicationId;
     await mutate(
       `/publications/${latest}/corrections`,
       request({
@@ -691,7 +711,7 @@ function retryEvidence() {
 }
 function studioEvidence(_criterionId: string, evidenceId: string) {
   const items: Evidence[] = [...(review.value?.baseManifest?.evidence ?? []),
-    ...(review.value?.supplementalManifests ?? []).flatMap((m: any) => m.evidence)];
+    ...(review.value?.supplementalManifests ?? []).flatMap((m) => m.evidence)];
   const item = items.find(e => e.evidenceId === evidenceId);
   if (item) void openEvidence(item);
   else error.value = '这条引用的证据当前不可读取，请在候选记录中核对。';
@@ -717,7 +737,7 @@ watch(
 function changeJudgment(key: string, event: Event) {
   const value = (event.target as HTMLSelectElement).value;
   judgments.value[key].enabled = value !== "original";
-  if (value !== "original") judgments.value[key].verdict = value;
+  if (value !== "original") judgments.value[key].verdict = value as TeacherJudgmentDraft["verdict"];
   dirty.value = true;
 }
 function toggleJudgmentEvidence(
@@ -726,7 +746,7 @@ function toggleJudgmentEvidence(
   checked: boolean,
 ) {
   const refs = judgments.value[target].evidenceRefs.filter(
-    (ref: any) => ref.evidenceId !== item.evidenceId,
+    (ref) => ref.evidenceId !== item.evidenceId,
   );
   if (checked)
     refs.push({
@@ -750,10 +770,16 @@ const judgmentEvidence = (target: string) =>
   );
 const needsLeaveWarning = computed(() => teacher.value &&
   (dirty.value || publicationOptionsDirty.value || busy.value || preservedDrafts.value.length > 0));
-function confirmLeave() {
-  return !needsLeaveWarning.value || window.confirm(
-    "当前有未保存的修改、进行中的操作或页面内草稿副本。离开可能丢失内容；请先保存修改并下载需要保留的副本。仍要离开吗？",
-  );
+async function confirmLeave() {
+  if (!needsLeaveWarning.value) return true;
+  return (await confirmDialog.value?.confirm({
+    title: "有未保存的评阅内容",
+    message:
+      "当前有未保存的修改、进行中的操作或页面内草稿副本。离开可能丢失内容；请先保存修改并下载需要保留的副本。仍要离开吗？",
+    confirmLabel: "仍要离开",
+    cancelLabel: "留在此页",
+    tone: "warning",
+  })) ?? false;
 }
 onBeforeRouteLeave(confirmLeave);
 onBeforeRouteUpdate(confirmLeave);
@@ -764,46 +790,47 @@ function warnBeforeUnload(event: BeforeUnloadEvent) {
   event.preventDefault();
   event.returnValue = "";
 }
+const polling = useVisibilityPolling(() => {
+  if (sessionExpired.value) return;
+  if (teacher.value && run.value?.baseSealed && !busy.value) {
+    if (analysisPolling) return;
+    analysisPolling = true;
+    // Candidate polling must never reset unsaved teacher edits or advance the CAS head.
+    const controller = new AbortController();
+    analysisPollController = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    void apiV2(`/runs/${runId.value}/review`, {signal: controller.signal})
+      .then((fresh) => {
+        controller.signal.throwIfAborted();
+        analysisStale.value = false;
+        if (review.value) {
+          review.value.candidates = fresh.candidates;
+          review.value.analyses = fresh.analyses;
+        }
+      })
+      .catch((e) => { analysisStale.value = true; noteSessionFailure(e); })
+      .finally(() => {
+        window.clearTimeout(timeout);
+        if (analysisPollController === controller) analysisPollController = undefined;
+        analysisPolling = false;
+      });
+    return;
+  }
+  // A sealed run can still be awaiting its first teacher publication. Keep that
+  // student page current, but never silently replace an explicitly opened snapshot.
+  if (
+    !busy.value &&
+    !dirty.value &&
+    run.value &&
+    ((!run.value.baseSealed && !["cancelled"].includes(run.value.status)) ||
+      (!teacher.value && !exactPublicationId && !publication.value))
+  )
+    void act(load);
+}, { intervalMs: 4000, mode: "interval" });
 onMounted(async () => {
   window.addEventListener("beforeunload", warnBeforeUnload);
   await act(load);
-  timer = setInterval(() => {
-    if (sessionExpired.value) return;
-    if (teacher.value && run.value?.baseSealed && !busy.value) {
-      if (analysisPolling) return;
-      analysisPolling = true;
-      // Candidate polling must never reset unsaved teacher edits or advance the CAS head.
-      const controller = new AbortController();
-      analysisPollController = controller;
-      const timeout = window.setTimeout(() => controller.abort(), 15000);
-      void apiV2(`/runs/${runId.value}/review`, {signal: controller.signal})
-        .then((fresh) => {
-          controller.signal.throwIfAborted();
-          analysisStale.value = false;
-          if (review.value) {
-            review.value.candidates = fresh.candidates;
-            review.value.analyses = fresh.analyses;
-          }
-        })
-        .catch((e) => { analysisStale.value = true; noteSessionFailure(e); })
-        .finally(() => {
-          window.clearTimeout(timeout);
-          if (analysisPollController === controller) analysisPollController = undefined;
-          analysisPolling = false;
-        });
-      return;
-    }
-    // A sealed run can still be awaiting its first teacher publication. Keep that
-    // student page current, but never silently replace an explicitly opened snapshot.
-    if (
-      !busy.value &&
-      !dirty.value &&
-      run.value &&
-      ((!run.value.baseSealed && !["cancelled"].includes(run.value.status)) ||
-        (!teacher.value && !exactPublicationId && !publication.value))
-    )
-      void act(load);
-  }, 4000);
+  polling.start();
 });
 watch([feedback, judgments, publicIds, correctionReason, dirty, publicationOptionsDirty, preservedDrafts], persistDraft, {deep:true,flush:'post'});
 onUnmounted(() => {
@@ -812,53 +839,48 @@ onUnmounted(() => {
   analysisPollController?.abort();
   removeLogoutGuard();
   window.removeEventListener("beforeunload", warnBeforeUnload);
-  clearInterval(timer);
+  polling.stop();
   ++evidenceRequest;
   evidenceController?.abort();
   clearEvidence();
 });
 </script>
 <template>
+  <ConfirmDialog ref="confirmDialog" />
   <RouterLink v-if="run" :to="'/tasks/' + run.taskId" class="back"
     >← 返回任务</RouterLink
   >
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <p v-if="message" class="notice" role="status">{{ message }}</p>
-  <section v-if="teacher && sessionExpired" class="panel" aria-label="重新登录并保留草稿">
-    <h2>登录已过期，当前输入仍在</h2>
-    <p>无需刷新页面。为 {{ session.user?.email }} 重新登录后，再保存修改；不会自动提交或覆盖新修订。</p>
-    <form @submit.prevent="restoreSession">
-      <label>当前账号密码<input v-model="sessionPassword" type="password" autocomplete="current-password" required :disabled="busy" /></label>
-      <button type="submit" :disabled="busy || !sessionPassword">重新登录并继续编辑</button>
-    </form>
-    <button v-if="revision" :disabled="busy" @click="downloadCurrentDraft">下载当前未保存草稿</button>
-    <p class="muted">草稿包含未发布的教师内容，请妥善保存。下方显示本机备份状态；存储受限时请下载备份。</p>
-  </section>
-  <section v-if="teacher && (revisionConflict || writeUnknown)" class="panel" aria-label="修订冲突处理">
-    <h2>{{ writeUnknown ? '操作结果待核对' : '报告已有新修订' }}</h2>
-    <p>你的输入仍保留在页面中。先保留本地草稿并载入最新内容，再对照合并；不会自动覆盖其他人的修改。</p>
-    <button :disabled="busy" @click="recoverRevision">保留草稿并载入最新修订</button>
-  </section>
-  <section v-if="teacher && preservedDrafts.length" class="panel" aria-label="保留的本地草稿">
-    <h2>保留的本地草稿</h2>
-    <p class="muted">副本随本机草稿保留，未提交到服务器。需要长期保留时请下载；公共电脑使用后请删除本机副本。</p>
-    <details v-for="backup in preservedDrafts" :key="backup.id">
-      <summary>{{ new Date(backup.savedAt).toLocaleString('zh-CN') }} 的未保存内容</summary>
-      <button @click="downloadPreservedDraft(backup)">下载此草稿副本</button>
-      <article v-for="item in backup.feedback" :key="item.criterionId">
-        <h3>{{ criteria.find(c => c.criterionId === item.criterionId)?.title ?? item.criterionId }}</h3>
-        <p>事实与观察：{{ item.observation }}</p>
-        <p>可能原因：{{ item.possibleCause || '未填写' }}</p>
-        <p>建议的下一步：{{ item.nextStep }}</p>
-      </article>
-      <p class="muted">教师判断、证据选择和更正理由同时保留在下载副本中；不会自动应用到新修订。</p>
-    </details>
-  </section>
+  <ReviewDraftRecoveryPanel
+    mode="banners"
+    :teacher="teacher"
+    :session-expired="sessionExpired"
+    :user-email="session.user?.email"
+    v-model:session-password="sessionPassword"
+    :revision-conflict="revisionConflict"
+    :write-unknown="writeUnknown"
+    :preserved-drafts="preservedDrafts"
+    :criteria="criteria"
+    :revision="revision"
+    :recoverable-draft="recoverableDraft"
+    :local-draft-saved-at="localDraftSavedAt"
+    :local-draft-error="localDraftError"
+    :editable="editable"
+    :busy="busy"
+    @restore-session="restoreSession"
+    @download-current-draft="downloadCurrentDraft"
+    @recover-revision="recoverRevision"
+    @download-preserved-draft="downloadPreservedDraft"
+    @restore-local-draft="restoreLocalDraft"
+    @keep-recovered-copy="keepRecoveredCopy"
+    @discard-local-draft="discardLocalDraft"
+  />
   <div class="page-heading">
     <div>
       <h1>{{ teacher ? "验收报告复核" : "项目验收报告" }}</h1>
       <p class="muted">
-        {{ labels[run?.status] ?? "正在读取"
+        {{ labels[run?.status ?? ""] ?? "正在读取"
         }}<template v-if="revision">
           · {{ teacher ? "修订" : "发布" }}
           {{
@@ -869,23 +891,30 @@ onUnmounted(() => {
     </div>
     <button :disabled="busy || dirty" @click="act(load)">刷新报告</button>
   </div>
-  <section v-if="teacher && revision" class="panel draft-recovery" :class="{ 'draft-recovery-quiet': !recoverableDraft && !localDraftError }" aria-label="本机草稿恢复">
-    <div>
-      <h2>{{ recoverableDraft ? '找到了未保存的草稿' : '本机草稿保护' }}</h2>
-      <p v-if="recoverableDraft">{{ new Date(recoverableDraft.savedAt).toLocaleString('zh-CN') }} 保存于此浏览器。
-        {{ recoverableDraft.revisionId === revision.revisionId && editable ? '版本一致，可恢复到编辑区后核对。' : '服务器版本已变化或已发布，请保留为副本，逐项对照合并。' }}</p>
-      <p v-else-if="localDraftSavedAt">未保存内容已备份到本机 · {{ new Date(localDraftSavedAt).toLocaleTimeString('zh-CN') }}</p>
-      <p v-else class="muted">编辑时自动备份，7天未更新后再次读取时清除。仅限本浏览器，不是服务器保存；同一浏览器配置的使用者可能读取这些内容。</p>
-      <p v-if="localDraftError" class="error" role="alert">{{ localDraftError }}</p>
-    </div>
-    <div class="draft-recovery-actions">
-      <button v-if="recoverableDraft && recoverableDraft.revisionId === revision.revisionId && editable" :disabled="busy" @click="restoreLocalDraft">恢复到编辑区</button>
-      <button v-if="recoverableDraft" :disabled="busy || preservedDrafts.length >= 10" @click="keepRecoveredCopy">保留为副本并继续</button>
-      <button v-if="recoverableDraft" @click="downloadPreservedDraft(recoverableDraft)">下载待恢复草稿</button>
-      <button v-if="localDraftError" @click="downloadCurrentDraft">下载当前未保存草稿</button>
-      <button v-if="recoverableDraft || preservedDrafts.length" :disabled="busy" @click="discardLocalDraft">删除本机草稿副本</button>
-    </div>
-  </section>
+  <ReviewDraftRecoveryPanel
+    mode="recovery"
+    :teacher="teacher"
+    :session-expired="sessionExpired"
+    :user-email="session.user?.email"
+    v-model:session-password="sessionPassword"
+    :revision-conflict="revisionConflict"
+    :write-unknown="writeUnknown"
+    :preserved-drafts="preservedDrafts"
+    :criteria="criteria"
+    :revision="revision"
+    :recoverable-draft="recoverableDraft"
+    :local-draft-saved-at="localDraftSavedAt"
+    :local-draft-error="localDraftError"
+    :editable="editable"
+    :busy="busy"
+    @restore-session="restoreSession"
+    @download-current-draft="downloadCurrentDraft"
+    @recover-revision="recoverRevision"
+    @download-preserved-draft="downloadPreservedDraft"
+    @restore-local-draft="restoreLocalDraft"
+    @keep-recovered-copy="keepRecoveredCopy"
+    @discard-local-draft="discardLocalDraft"
+  />
   <p v-if="run && !revision" class="notice">
     {{
       teacher
@@ -896,16 +925,13 @@ onUnmounted(() => {
   <template v-if="revision && rule">
     <section class="review-hero" aria-labelledby="report-title">
       <div>
-        <p class="eyebrow">
-          {{ teacher ? "核对证据 · 完成反馈" : "教师已发布" }}
-        </p>
         <h2 id="report-title">
           {{ teacher ? "逐项验收，确认后发布" : "你的项目验收反馈" }}
         </h2>
         <p class="review-hero-copy">
           {{
             teacher
-              ? "先核对运行证据，再给出可解释的教师判断。每一项确认后才能进入发布。"
+              ? "先核对运行证据，再给出教师判断。每一项确认后才能进入发布。"
               : "教师已将运行结果、判断依据和下一步建议整理成这份反馈。"
           }}
         </p>
@@ -920,7 +946,7 @@ onUnmounted(() => {
         }"
       >
         <strong
-          ><AnimatedNumber :value="confirmedCount" /><span>/{{ criteria.length }}</span></strong
+          >{{ confirmedCount }}<span>/{{ criteria.length }}</span></strong
         >
         <small>已确认条目</small>
       </div>
@@ -1096,8 +1122,8 @@ onUnmounted(() => {
             </section>
           </div>
           <div class="feedback-workspace">
-            <p class="eyebrow">
-              {{ teacher ? "教师反馈" : "YOUR NEXT STEP" }}
+            <p class="section-meta-label">
+              {{ teacher ? "教师反馈" : "下一步修改建议" }}
             </p>
             <fieldset v-if="editable" class="feedback-edit-fields" :disabled="busy || !!recoverableDraft" aria-label="编辑教师反馈"
               ><h3>给学生的反馈</h3>
@@ -1194,7 +1220,7 @@ onUnmounted(() => {
                           type="checkbox"
                           :checked="
                             judgments[target].evidenceRefs.some(
-                              (ref: any) => ref.evidenceId === item.evidenceId,
+                              (ref) => ref.evidenceId === item.evidenceId,
                             )
                           "
                           @change="
@@ -1293,239 +1319,46 @@ onUnmounted(() => {
       @start="analysisStrategy = 'agent'; reanalyze()" @cancel="cancelAnalysis"
       @select="selected = $event" @adopt="adopt" @evidence="studioEvidence" />
     <div class="report-tools">
-      <details v-if="teacher && review" class="analysis-drawer">
-        <summary>分析设置与历史 <span>分析方式与导出记录</span></summary>
-        <p v-if="teacher && review" class="muted" aria-live="polite">
-          <template v-if="review.analyses?.[0]?.status === 'queued'"
-            >重新分析已排队，当前报告仍可复核。</template
-          >
-          <template v-else-if="review.analyses?.[0]?.status === 'running'"
-            >正在整理 AI 候选建议，你可以先复核基础报告。</template
-          >
-          <template v-else-if="review.analyses?.[0]?.status === 'succeeded'"
-            >AI
-            候选建议已就绪，可在各项要求中预览并选择采用；尚未改动教师报告。</template
-          >
-          <template v-else-if="review.analyses?.length"
-            >AI 建议暂不可用，基础检查证据与报告仍可正常确认、发布。</template
-          >
-          <template v-else
-            >当前使用基础检查报告；配置模型后，新检查可生成 AI
-            候选建议。</template
-          >
-        </p>
-        <div v-if="teacher && review" class="analysis-actions">
-          <label
-            >分析方式
-            <StudioSelect
-              v-model="analysisStrategy"
-              aria-label="分析方式"
-              :disabled="busy || !!activeAnalysis || !review.analysisAvailable"
-              @change="pairedWithAnalysisId = ''"
-            >
-              <option value="agent">Agent 调查 · 可查阅材料和补查</option>
-              <option value="summary">一次性总结 · 仅整理基础文字</option>
-            </StudioSelect>
-          </label>
-          <label v-if="pairOptions.length"
-            >对照已有分析（可选）
-            <StudioSelect
-              v-model="pairedWithAnalysisId"
-              aria-label="对照已有分析（可选）"
-              :disabled="busy || !!activeAnalysis || !review.analysisAvailable"
-            >
-              <option value="">独立分析</option>
-              <option
-                v-for="analysis in pairOptions"
-                :key="analysis.id"
-                :value="analysis.id"
-              >
-                {{ strategyLabel(analysis.strategy) }} ·
-                {{ analysisStatusLabel(analysis.status) }} ·
-                {{ analysis.id.slice(0, 8) }}
-              </option>
-            </StudioSelect>
-          </label>
-          <button
-            type="button"
-            :disabled="
-              busy || dirty || !!activeAnalysis || !review.analysisAvailable
-            "
-            @click="reanalyze"
-          >
-            重新分析存档
-          </button>
-          <span class="muted">{{
-            !review.analysisAvailable
-              ? "模型未配置，基础报告可正常使用。"
-              : dirty
-                ? "请先保存报告修改。"
-                : "读取已有检查材料生成新建议；不会重新执行基础检查。"
-          }}</span>
-        </div>
-        <details
-          v-if="teacher && review?.analyses?.length"
-          class="analysis-history"
-        >
-          <summary>
-            查看分析记录 ·
-            {{ review.analyses[0].operations?.length ?? 0 }} 次操作
-          </summary>
-          <p class="muted">
-            这里记录材料读取和调用状态。AI
-            建议须由教师采用；补查不会改写基础检查结果。
-          </p>
-          <ul class="analysis-records">
-            <li v-for="analysis in review.analyses" :key="analysis.id">
-              {{ strategyLabel(analysis.strategy) }} ·
-              {{ analysisStatusLabel(analysis.status) }} ·
-              {{ analysis.id.slice(0, 8) }}
-              <span v-if="analysis.paired_with_analysis_id">
-                · 对照 {{ analysis.paired_with_analysis_id.slice(0, 8) }}</span
-              >
-              <button
-                v-if="
-                  analysis.paired_with_analysis_id &&
-                  [
-                    'succeeded',
-                    'degraded',
-                    'interrupted',
-                    'cancelled',
-                  ].includes(analysis.status)
-                "
-                class="secondary"
-                :disabled="!!exportingAnalysisId"
-                @click="exportPair(analysis.id)"
-              >
-                {{
-                  exportingAnalysisId === analysis.id
-                    ? "正在核验材料…"
-                    : "下载配对材料"
-                }}
-              </button>
-            </li>
-          </ul>
-          <ol v-if="review.analyses[0].operations?.length">
-            <li
-              v-for="operation in review.analyses[0].operations"
-              :key="operation.operationId"
-            >
-              <span>{{ operationLabels[operation.kind] ?? "分析操作" }}</span>
-              <span
-                >{{ operationStates[operation.state] ?? "状态待确认"
-                }}{{
-                  operation.hasSupplementalEvidence ? " · 已归档补充材料" : ""
-                }}</span
-              >
-            </li>
-          </ol>
-          <p v-else class="muted">尚无调用记录。</p>
-          <p class="muted">调用费用暂未核定，不能按零费用计算。</p>
-        </details>
-      </details>
-      <details v-if="teacher" class="panel comparison">
-        <summary>与上次提交对比 <span>查看案例变化</span></summary>
-
-        <p v-if="comparisonError" role="status">{{ comparisonError }}</p>
-        <template v-else-if="comparison?.status === 'compatible'">
-          <p class="muted">
-            仅比较相同规则与实测环境下的原始案例结果；教师判断不改变此处的检查事实。
-          </p>
-          <div class="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>案例</th>
-                  <th>上次</th>
-                  <th>本次</th>
-                  <th>变化</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="item in comparison.caseDiffs" :key="item.caseId">
-                  <td>{{ item.caseId }}</td>
-                  <td>{{ labels[item.before] }}</td>
-                  <td>{{ labels[item.after] }}</td>
-                  <td>{{ changeLabels[item.change] }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </template>
-        <p v-else-if="comparison?.status === 'unavailable'" class="muted">
-          尚无上一次已完成检查的提交。
-        </p>
-        <p v-else-if="comparison" class="notice">
-          两次检查的规则、案例或实测环境不能确认一致，暂不判定修复或回归。原因：{{
-            comparison.reasonCode
-          }}
-        </p>
-        <RouterLink
-          v-if="comparison?.beforeRunId"
-          :to="'/runs/' + comparison.beforeRunId"
-          >查看上次完整报告 →</RouterLink
-        >
-      </details>
+      <ReviewAnalysisDrawer
+        v-if="teacher && review"
+        :analyses="review.analyses ?? []"
+        :analysis-available="!!review.analysisAvailable"
+        v-model:analysis-strategy="analysisStrategy"
+        v-model:paired-with-analysis-id="pairedWithAnalysisId"
+        :pair-options="pairOptions"
+        :active-analysis="activeAnalysis"
+        :exporting-analysis-id="exportingAnalysisId"
+        :busy="busy"
+        :dirty="dirty"
+        :strategy-label="strategyLabel"
+        :analysis-status-label="analysisStatusLabel"
+        @reanalyze="reanalyze"
+        @export-pair="exportPair"
+      />
+      <ReviewComparisonDrawer
+        v-if="teacher"
+        :comparison="comparison"
+        :comparison-error="comparisonError"
+        :labels="labels"
+        :change-labels="changeLabels"
+      />
     </div>
-    <section v-if="teacher" class="panel v2-publication">
-      <h2>发布给学生</h2>
-      <p>
-        已确认 {{ confirmedCount }}/{{ criteria.length }}
-        条。确认表示教师认可当前反馈内容，检查未通过的条目可以照实发布。
-      </p>
-      <details>
-        <summary>随报告公开的证据（{{ publicIds.length }}）</summary>
-        <label
-          v-for="item in publishableEvidence"
-          :key="item.evidenceId"
-          class="v2-check"
-          ><input
-            type="checkbox"
-            v-model="publicIds"
-            :value="item.evidenceId"
-            :disabled="!editable || busy || !!recoverableDraft"
-          />{{ item.caseId ?? "构建记录" }} · {{ item.mediaType }} ·
-          {{ item.evidenceId.slice(0, 8) }}</label
-        >
-      </details>
-      <p v-if="review.latestPublication">
-        <RouterLink
-          :to="'/publications/' + review.latestPublication.publicationId"
-          >查看已发布版本
-          {{ review.latestPublication.publicationNo }}</RouterLink
-        >
-      </p>
-      <label v-if="review.latestPublication"
-        >更正原因<textarea
-          v-model="correctionReason"
-          :disabled="busy || !!recoverableDraft"
-          rows="2"
-          placeholder="说明原反馈何处需要更正"
-        />
-      </label>
-      <button
-        v-if="review.latestPublication && !editable"
-        :disabled="publicationBlockers.length > 0"
-        aria-describedby="publication-next-steps"
-        @click="createCorrection"
-      >
-        从已发布版本建立更正草稿
-      </button>
-      <button
-        v-else
-        class="primary"
-        :disabled="publicationBlockers.length > 0"
-        aria-describedby="publication-next-steps"
-        @click="publish"
-      >
-        {{ revision.originPublicationId ? "发布更正报告" : "发布报告" }}
-        {{ confirmedCount }}/{{ criteria.length }}
-      </button>
-      <div id="publication-next-steps" role="region" aria-live="polite" aria-label="发布前待办">
-        <ul v-if="publicationBlockers.length"><li v-for="reason in publicationBlockers" :key="reason">{{ reason }}</li></ul>
-        <p v-else>当前页面已满足操作条件。提交时仍会核对最新修订、提交资格与公开证据。</p>
-      </div>
-    </section>
+    <ReviewPublicationPanel
+      v-if="teacher && review"
+      :confirmed-count="confirmedCount"
+      :criteria-total="criteria.length"
+      :publishable-evidence="publishableEvidence"
+      v-model:public-ids="publicIds"
+      :latest-publication="review.latestPublication"
+      v-model:correction-reason="correctionReason"
+      :revision="revision"
+      :editable="editable"
+      :busy="busy"
+      :has-recoverable-draft="!!recoverableDraft"
+      :publication-blockers="publicationBlockers"
+      @create-correction="createCorrection"
+      @publish="publish"
+    />
   </template>
 </template>
 <style scoped src="./ReportV2.css"></style>

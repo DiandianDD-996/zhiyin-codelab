@@ -1,5 +1,6 @@
 <script setup lang="ts">
-defineProps<{ report: any }>();
+import type { CourseReportPayload } from "../lib/types/coursework";
+defineProps<{ report: CourseReportPayload }>();
 defineEmits<{ evidence: [path: string, start: number, end: number] }>();
 const verdicts: Record<string, string> = {
   met: "符合",

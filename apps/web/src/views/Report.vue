@@ -3,7 +3,12 @@ import StudioSelect from '../components/StudioSelect.vue';
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
 import { api, useSession } from "../api";
-import { verdictLabels, statusLabels, type Feedback } from "@codelab/contracts";
+import {
+  verdictLabels,
+  statusLabels,
+  type Criterion,
+  type Feedback,
+} from "@codelab/contracts";
 import {
   Check,
   Send,
@@ -12,9 +17,59 @@ import {
   Image,
   RefreshCw,
 } from "lucide-vue-next";
+
+interface LegacyRunResult {
+  criterionId: string;
+  status: string;
+  observation: string;
+  steps: string[];
+  evidenceIds?: string[];
+}
+
+interface LegacyRunEvidence {
+  id: string;
+  kind: string;
+  title: string;
+}
+
+interface LegacyRunReportPayload {
+  criteria?: Criterion[];
+  results?: LegacyRunResult[];
+  evidence?: LegacyRunEvidence[];
+  feedback?: Feedback[];
+  model_status?: string | null;
+  rule_version?: number;
+  ruleVersion?: number;
+  sha256?: string;
+}
+
+interface LegacyRunResponse extends LegacyRunReportPayload {
+  task_id?: string;
+  user_id?: string;
+  submission_id?: string;
+  status: string;
+  revision: number;
+  reviewed: string[];
+  report?: LegacyRunReportPayload | null;
+}
+
+interface LegacyHistorySubmission {
+  run_id?: string | null;
+  user_id?: string;
+  status: string;
+  sha256: string;
+  created_at: string;
+}
+
+interface LegacyComparisonResult {
+  compatible: boolean;
+  reason?: string;
+  items?: Array<{ criterionId: string; change: string }>;
+}
+
 const id = String(useRoute().params.id),
   s = useSession(),
-  data = ref<any>(null),
+  data = ref<LegacyRunResponse | null>(null),
   selected = ref(""),
   draft = ref<Feedback | null>(null),
   manualStatus = ref("manual"),
@@ -24,22 +79,22 @@ const id = String(useRoute().params.id),
   evidenceText = ref<Record<string, string>>({}),
   expanded = ref<string | null>(null),
   compareId = ref(""),
-  comparison = ref<any>(null),
-  history = ref<any[]>([]);
+  comparison = ref<LegacyComparisonResult | null>(null),
+  history = ref<LegacyHistorySubmission[]>([]);
 let events: EventSource | undefined;
-const report = computed(() =>
+const report = computed<LegacyRunReportPayload | null | undefined>(() =>
     s.user?.role === "student" ? data.value?.report : data.value,
   ),
-  criteria = computed(() => report.value?.criteria ?? []),
+  criteria = computed<Criterion[]>(() => report.value?.criteria ?? []),
   current = computed(() =>
-    criteria.value.find((c: any) => c.id === selected.value),
+    criteria.value.find((c) => c.id === selected.value),
   ),
   result = computed(() =>
-    report.value?.results?.find((r: any) => r.criterionId === selected.value),
+    report.value?.results?.find((r) => r.criterionId === selected.value),
   ),
   references = computed(
     () =>
-      report.value?.evidence?.filter((e: any) =>
+      report.value?.evidence?.filter((e) =>
         new Set([
           ...(result.value?.evidenceIds ?? []),
           ...(draft.value?.evidenceIds ?? []),
@@ -56,11 +111,11 @@ function select(id: string) {
   selected.value = id;
   draft.value = JSON.parse(
     JSON.stringify(
-      report.value?.feedback?.find((f: any) => f.criterionId === id) ?? null,
+      report.value?.feedback?.find((f) => f.criterionId === id) ?? null,
     ),
   );
   manualStatus.value =
-    report.value?.results?.find((r: any) => r.criterionId === id)?.status ??
+    report.value?.results?.find((r) => r.criterionId === id)?.status ??
     "manual";
   expanded.value = null;
 }
@@ -68,16 +123,18 @@ async function load() {
   try {
     data.value = await api("/runs/" + id);
     if (!selected.value || !editable.value)
-      select(selected.value || criteria.value[0]?.id);
+      select(selected.value || criteria.value[0]?.id || "");
     if (!draft.value && criteria.value.length) select(criteria.value[0].id);
-    const taskId = data.value.task_id;
+    const taskId = data.value?.task_id;
     if (taskId) {
-      const h = await api(`/tasks/${taskId}/submissions`);
+      const h = (await api(`/tasks/${taskId}/submissions`)) as {
+        items: LegacyHistorySubmission[];
+      };
       history.value = h.items.filter(
-        (x: any) =>
+        (x) =>
           x.run_id &&
           x.run_id !== id &&
-          x.user_id === data.value.user_id &&
+          x.user_id === data.value?.user_id &&
           (s.user?.role === "teacher" || x.status === "published"),
       );
     }
@@ -94,7 +151,7 @@ onMounted(async () => {
 });
 onUnmounted(() => events?.close());
 async function save() {
-  if (!draft.value) return;
+  if (!draft.value || !data.value) return;
   busy.value = true;
   error.value = "";
   try {
@@ -104,7 +161,7 @@ async function save() {
         revision: data.value.revision,
         criterionId: selected.value,
         feedback: draft.value,
-        ...(current.value.mode === "manual"
+        ...(current.value?.mode === "manual"
           ? { manualStatus: manualStatus.value }
           : {}),
       }),
@@ -118,6 +175,7 @@ async function save() {
   }
 }
 async function publish() {
+  if (!data.value) return;
   busy.value = true;
   error.value = "";
   try {
@@ -133,7 +191,7 @@ async function publish() {
     busy.value = false;
   }
 }
-async function evidence(e: any) {
+async function evidence(e: LegacyRunEvidence) {
   expanded.value = expanded.value === e.id ? null : e.id;
   if (e.kind !== "screenshot" && !evidenceText.value[e.id])
     try {
@@ -169,7 +227,6 @@ const changeLabels: Record<string, string> = {
   <p v-if="notice" class="notice" role="status">{{ notice }}</p>
   <div class="page-heading">
     <div>
-      <p class="eyebrow">EVIDENCE REVIEW</p>
       <h1>
         {{ s.user?.role === "teacher" ? "验收报告复核" : "项目验收报告" }}
       </h1>
@@ -181,7 +238,7 @@ const changeLabels: Record<string, string> = {
     <div class="actions">
       <button @click="load"><RefreshCw aria-hidden="true" :size="16" />刷新</button
       ><button
-        v-if="editable"
+        v-if="editable && data"
         class="primary"
         @click="publish"
         :disabled="busy || data.reviewed.length !== criteria.length"
@@ -199,7 +256,7 @@ const changeLabels: Record<string, string> = {
     </h2>
     <p>
       当前状态：{{
-        statusLabels[data?.status] ?? "加载中"
+        statusLabels[data?.status ?? ""] ?? "加载中"
       }}。教师发布后即可阅读反馈。
     </p>
   </div>
@@ -219,7 +276,7 @@ const changeLabels: Record<string, string> = {
         :class="['status', state]"
         >{{ verdictLabels[state as keyof typeof verdictLabels] }}
         {{
-          report.results?.filter((r: any) => r.status === state).length ?? 0
+          report.results?.filter((r) => r.status === state).length ?? 0
         }}</span
       >
     </div>
@@ -235,12 +292,12 @@ const changeLabels: Record<string, string> = {
             ><strong>{{ c.title }}</strong
             ><small>{{
               verdictLabels[
-                report.results?.find((r: any) => r.criterionId === c.id)
+                report.results?.find((r) => r.criterionId === c.id)
                   ?.status as keyof typeof verdictLabels
               ]
             }}</small></span
           ><Check aria-hidden="true"
-            v-if="data.reviewed?.includes(c.id)"
+            v-if="data?.reviewed?.includes(c.id)"
             :size="16"
           /><ChevronRight aria-hidden="true" v-else :size="16" />
         </button>
@@ -255,7 +312,7 @@ const changeLabels: Record<string, string> = {
           </div>
           <p v-if="current.note" class="muted">{{ current.note }}</p>
           <div class="observation">
-            <p class="eyebrow">实际观察</p>
+            <h3>实际观察</h3>
             <p>{{ result.observation }}</p>
           </div>
           <h3>复现步骤</h3>
@@ -295,8 +352,10 @@ const changeLabels: Record<string, string> = {
         </section>
       </div>
       <aside v-if="draft" class="panel feedback-panel">
-        <p class="eyebrow">{{ editable ? "教师复核" : "已确认反馈" }}</p>
-        <h2>反馈与下一步</h2>
+        <div class="section-heading">
+          <h2>反馈与下一步</h2>
+          <span class="nb-tag info">{{ editable ? "教师复核" : "已确认反馈" }}</span>
+        </div>
         <p class="hint">核对事实、引用与建议，再确认本条反馈。</p>
         <template v-if="editable"
           ><label
@@ -323,7 +382,7 @@ const changeLabels: Record<string, string> = {
               rows="4"
               maxlength="2000"
             ></textarea></label
-          ><label v-if="current.mode === 'manual'"
+          ><label v-if="current?.mode === 'manual'"
             >教师判断<StudioSelect v-model="manualStatus">
               <option v-for="(label, key) in verdictLabels" :value="key">
                 {{ label }}
@@ -365,7 +424,7 @@ const changeLabels: Record<string, string> = {
         <label
           >历史提交<StudioSelect required v-model="compareId">
             <option value="" disabled>选择一个历史版本</option>
-            <option v-for="h in history" :value="h.run_id">
+            <option v-for="h in history" :value="h.run_id ?? ''">
               {{ h.sha256.slice(0, 8) }} ·
               {{ new Date(h.created_at).toLocaleString("zh-CN") }}
             </option>
@@ -378,7 +437,7 @@ const changeLabels: Record<string, string> = {
       <div v-else-if="comparison" class="comparison-items">
         <p v-for="item in comparison.items">
           <strong>{{
-            criteria.find((c: any) => c.id === item.criterionId)?.title ??
+            criteria.find((c) => c.id === item.criterionId)?.title ??
             item.criterionId
           }}</strong
           ><span>{{ changeLabels[item.change] }}</span>

@@ -22,5 +22,10 @@ artifacts/
 /.claude/
 /.hallmark/
 /.impeccable/
+/.oil-ui/
 /.planning/
 **/.impeccable/
+**/.oil-ui/
+.DS_Store
+Thumbs.db
+*.bak

@@ -1,292 +1,368 @@
-/* ==========================================================================
-   知因 CodeLab · Glass Lab 设计令牌（生产版）
-   --------------------------------------------------------------------------
-   · 全部变量使用 --gl- 前缀，避免与旧样式冲突。
-   · 四套深色配色通过 <html data-theme="..."> 切换，默认 bronze。
-   · *-rgb 变量是空格分隔的三元组，配合 rgb(var(--gl-c1-rgb) / 0.2) 使用，
-     也供 Canvas / WebGL 通过 getComputedStyle 读取。
-   · 色彩原则（务必遵守，见 01-DESIGN_SPEC.md §2）：
-       带色调的中性底 + 四个「明度/饱和度对齐」的莫兰迪色相，按语义分工；
-       渐变只在相邻色相之间；不使用高饱和霓虹色、不使用蓝紫 AI 渐变。
-   ========================================================================== */
+/* Hallmark · theme: custom · idea: "Optical spectrometry calibration desk binding immutable code snapshots to human teacher sign-offs" · vibe: "mineral petrol shell, crisp optical precision" · genre: modern-minimal · shape: app screen · posture: light/sans/chromatic-indigo · v2.0.0
+ * critique: replaces pale-blue SaaS card default with committed dark mineral-petrol rail, live OKLCH chromatic engine, registration crosshairs, and optical evidence tethers.
+ * waive: 47b (perforated sign-off rule honors teacher sign-off domain) */
 
+@layer tokens, legacy, base, components, domain;
+
+@property --spot-x {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+
+@property --spot-y {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+
+@layer tokens {
 :root,
-html[data-theme="bronze"] {
-  /* 石墨·铜金（默认） */
-  --gl-bg: #0d0c0b;
-  --gl-bg-2: #16140f;
-  --gl-surface-rgb: 31 28 24;
-  --gl-text-rgb: 237 232 224;
-  --gl-muted-rgb: 158 150 139;
-  --gl-c1-rgb: 205 165 120; /* 主色 · 香槟铜 */
-  --gl-c2-rgb: 146 178 142; /* 绿 · 鼠尾草：通过 / 学生 */
-  --gl-c3-rgb: 234 214 188; /* 主色浅调：高光 */
-  --gl-c4-rgb: 212 144 126; /* 暖伴色 · 陶土玫瑰：需关注 */
-  --gl-c5-rgb: 130 172 178; /* 冷伴色 · 雾青：点缀 / 信息 */
-  --gl-on-c1: #17120c;
+html[data-theme="paper"] {
+  /* 日间默认 · 「玄青光谱 Mineral Petrol」（由 OKLCH 程序化色彩引擎实时接管与派生） */
+  --chroma-hue: 263;
+  --shell-hue: 222;
+  --page: #f3f5f7;           /* 矿石微冷白画布 */
+  --sheet: #fcfdfe;          /* 光学纯白纸面（17.2:1 对正文） */
+  --sheet-2: #edf1f5;        /* 内嵌凹槽、表头、次表面 */
+  --tint: #e6ecf2;
+  --ink: #0e1821;            /* 玄石深墨正文 */
+  --ink-2: #2e3e4e;          /* 次级说明文字 */
+  --ink-3: #516375;          /* 辅助元信息（≥ 5.4:1 对纸面，稳过 AA） */
+  --rule: #dde4ec;           /* 精密 1px 分隔标线 */
+  --rule-strong: #ccd6e2;    /* 面板结构边界 */
+  --control: #9fb0c2;        /* 控件交互边界 */
+
+  /* 承诺式深玄青矿石导航暗舱（Committed Dark Mineral Shell） */
+  --cover: #0f222d;
+  --cover-bg: linear-gradient(180deg, #132936 0%, #0b1922 100%);
+  --cover-2: #193241;
+  --cover-line: #223d4e;
+  --on-cover: #f2f6f9;
+  --on-cover-2: #9db3c4;
+  --sidebar-active-bg: rgb(255 255 255 / 0.11);
+  --sidebar-active-border: rgb(255 255 255 / 0.18);
+  --sidebar-active-ink: #ffffff;
+  --sidebar-accent-bar: #6eb2ff;
+
+  /* 光谱主笔与四重校勘语义墨水 */
+  --pen: #1d56d8;
+  --pen-hover: #1644b2;
+  --pen-bg: linear-gradient(180deg, #2764eb 0%, #1d56d8 100%);
+  --pen-bg-hover: linear-gradient(180deg, #1d56d8 0%, #1540a8 100%);
+  --pen-tint: #edf3ff;
+  --on-pen: #ffffff;
+  --red: #c42d22;
+  --red-tint: #fef1ef;
+  --red-btn: #c42d22;
+  --on-red-btn: #ffffff;
+  --amber: #8f4d06;
+  --amber-tint: #fff8e8;
+  --green: #086b4e;
+  --green-tint: #eafaf3;
+  --marker: #fef2c0;
+  --marker-edge: #e09112;
+
+  /* 光学层次阴影（带真实物理偏移与柔化扩散，拒绝零偏移光晕） */
+  --shadow-card: 0 2px 4px -1px rgb(14 24 33 / 0.04), 0 8px 20px -8px rgb(14 24 33 / 0.06);
+  --shadow-card-hover: 0 6px 16px -4px rgb(14 24 33 / 0.08), 0 16px 34px -10px rgb(var(--gl-c1-rgb) / 0.14);
+  --shadow-ctl: 0 1px 2px rgb(14 24 33 / 0.05);
+  --shadow-btn-primary: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 3px 10px -2px rgb(29 86 216 / 0.34);
+  --shadow-btn-primary-hover: inset 0 1px 0 rgb(255 255 255 / 0.38), 0 8px 22px -4px rgb(29 86 216 / 0.46);
+  --shadow-pop: 0 16px 40px -10px rgb(14 24 33 / 0.18), 0 4px 12px -3px rgb(14 24 33 / 0.08);
+  --spot-glow: rgb(29 86 216 / 0.085);
+  --spot-border: rgb(29 86 216 / 0.36);
+  --topbar-glass: rgb(252 253 254 / 0.84);
+
+  /* RGB 三元组桥接 */
+  --gl-bg: #f3f5f7;
+  --gl-bg-2: #e6ecf2;
+  --gl-surface-rgb: 252 253 254;
+  --gl-text-rgb: 14 24 33;
+  --gl-muted-rgb: 81 99 117;
+  --gl-c1-rgb: 29 86 216;
+  --gl-c2-rgb: 10 114 83;
+  --gl-c3-rgb: 22 68 178;
+  --gl-c4-rgb: 158 86 8;
+  --gl-c5-rgb: 29 86 216;
+  --gl-danger-rgb: 201 51 38;
+  --gl-on-c1: #ffffff;
+
+  color-scheme: light;
 }
-html[data-theme="celadon"] {
-  /* 墨色·青瓷 */
-  --gl-bg: #0a0f0f;
-  --gl-bg-2: #101817;
-  --gl-surface-rgb: 22 32 31;
-  --gl-text-rgb: 229 236 232;
-  --gl-muted-rgb: 140 157 152;
-  --gl-c1-rgb: 143 188 170;
-  --gl-c2-rgb: 210 182 128;
-  --gl-c3-rgb: 208 230 220;
-  --gl-c4-rgb: 214 150 130;
-  --gl-c5-rgb: 148 170 200;
-  --gl-on-c1: #0c1612;
-}
-html[data-theme="ochre"] {
-  /* 炭灰·赭石（延续旧品牌赭红） */
-  --gl-bg: #110e0c;
-  --gl-bg-2: #1a1512;
-  --gl-surface-rgb: 35 29 25;
-  --gl-text-rgb: 240 233 225;
-  --gl-muted-rgb: 162 149 138;
-  --gl-c1-rgb: 210 142 106;
-  --gl-c2-rgb: 166 178 126;
-  --gl-c3-rgb: 240 212 190;
-  --gl-c4-rgb: 206 146 158;
-  --gl-c5-rgb: 128 172 164;
-  --gl-on-c1: #1b0e07;
-}
-html[data-theme="rose"] {
-  /* 烟墨·灰玫 */
-  --gl-bg: #100e10;
-  --gl-bg-2: #181518;
-  --gl-surface-rgb: 33 29 32;
-  --gl-text-rgb: 238 232 233;
-  --gl-muted-rgb: 158 147 151;
-  --gl-c1-rgb: 206 158 164;
-  --gl-c2-rgb: 156 182 158;
-  --gl-c3-rgb: 238 218 216;
-  --gl-c4-rgb: 216 186 140;
-  --gl-c5-rgb: 150 172 192;
-  --gl-on-c1: #1a0f11;
+
+html[data-theme="lamp"] {
+  /* 夜间 · 「黑曜棱镜 Obsidian Prism」 */
+  --page: #0a1218;
+  --sheet: #111d27;
+  --sheet-2: #182836;
+  --tint: #1b2c3b;
+  --ink: #eef4f8;
+  --ink-2: #c5d4e2;
+  --ink-3: #8fa5ba;
+  --rule: #213445;
+  --rule-strong: #2d465c;
+  --control: #466582;
+
+  --cover: #080f15;
+  --cover-bg: linear-gradient(180deg, #0b151d 0%, #060c11 100%);
+  --cover-2: #142330;
+  --cover-line: #1d3142;
+  --on-cover: #eef4f8;
+  --on-cover-2: #8ba3b8;
+  --sidebar-active-bg: rgb(100 166 255 / 0.15);
+  --sidebar-active-border: rgb(100 166 255 / 0.34);
+  --sidebar-active-ink: #99c5ff;
+  --sidebar-accent-bar: #64a6ff;
+
+  --pen: #64a6ff;
+  --pen-hover: #96c3ff;
+  --pen-bg: linear-gradient(180deg, #64a6ff 0%, #3d88f5 100%);
+  --pen-bg-hover: linear-gradient(180deg, #96c3ff 0%, #64a6ff 100%);
+  --pen-tint: rgb(100 166 255 / 0.16);
+  --on-pen: #06111e;
+  --red: #ff8075;
+  --red-tint: rgb(255 128 117 / 0.16);
+  --red-btn: #c93326;
+  --on-red-btn: #ffffff;
+  --amber: #fdc74d;
+  --amber-tint: rgb(253 199 77 / 0.16);
+  --green: #42dea8;
+  --green-tint: rgb(66 222 168 / 0.16);
+  --marker: rgb(252 191 58 / 0.18);
+  --marker-edge: rgb(252 191 58 / 0.62);
+
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 6px 20px -6px rgb(0 0 0 / 0.48);
+  --shadow-card-hover: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 14px 32px -8px rgb(0 0 0 / 0.62);
+  --shadow-ctl: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 3px rgb(0 0 0 / 0.32);
+  --shadow-btn-primary: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 3px 10px rgb(0 0 0 / 0.44);
+  --shadow-btn-primary-hover: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 8px 24px -4px rgb(100 166 255 / 0.45);
+  --shadow-pop: 0 18px 44px -10px rgb(0 0 0 / 0.72);
+  --spot-glow: rgb(100 166 255 / 0.14);
+  --spot-border: rgb(100 166 255 / 0.44);
+  --topbar-glass: rgb(17 29 39 / 0.82);
+
+  --gl-bg: #0a1218;
+  --gl-bg-2: #182836;
+  --gl-surface-rgb: 17 29 39;
+  --gl-text-rgb: 238 244 248;
+  --gl-muted-rgb: 143 165 186;
+  --gl-c1-rgb: 100 166 255;
+  --gl-c2-rgb: 56 214 159;
+  --gl-c3-rgb: 150 195 255;
+  --gl-c4-rgb: 252 191 58;
+  --gl-c5-rgb: 100 166 255;
+  --gl-danger-rgb: 248 114 104;
+  --gl-on-c1: #06111e;
+
+  color-scheme: dark;
 }
 
 :root {
-  /* ---------- 派生颜色 ---------- */
-  --gl-text: rgb(var(--gl-text-rgb));
-  --gl-text-2: rgb(var(--gl-text-rgb) / 0.78); /* 正文次级 */
-  --gl-muted: rgb(var(--gl-muted-rgb));
-  --gl-faint: rgb(var(--gl-muted-rgb) / 0.62); /* 只用于占位符、禁用态，不得用于需要阅读的文字 */
-  --gl-c1: rgb(var(--gl-c1-rgb));
-  --gl-c2: rgb(var(--gl-c2-rgb));
-  --gl-c3: rgb(var(--gl-c3-rgb));
-  --gl-c4: rgb(var(--gl-c4-rgb));
-  --gl-c5: rgb(var(--gl-c5-rgb));
-  --gl-line: rgb(var(--gl-text-rgb) / 0.09);
-  --gl-line-strong: rgb(var(--gl-text-rgb) / 0.16); /* 装饰性分隔 */
-  --gl-control-line: rgb(var(--gl-text-rgb) / 0.4); /* 表单控件边框，需 ≥3:1 */
-  --gl-glass: rgb(var(--gl-surface-rgb) / 0.52);
-  --gl-glass-strong: rgb(var(--gl-surface-rgb) / 0.78);
-  --gl-solid: rgb(var(--gl-surface-rgb)); /* 需要不透明时（表格表头、下拉菜单） */
-
-  /* ---------- 语义色 ---------- */
-  --gl-success-rgb: var(--gl-c2-rgb);
-  --gl-warning-rgb: var(--gl-c4-rgb);
-  --gl-info-rgb: var(--gl-c5-rgb);
-  --gl-danger-rgb: 222 128 112; /* 四套通用的低饱和砖红，只用于错误/破坏性操作 */
-  --gl-success: rgb(var(--gl-success-rgb));
-  --gl-warning: rgb(var(--gl-warning-rgb));
-  --gl-info: rgb(var(--gl-info-rgb));
-  --gl-danger: rgb(var(--gl-danger-rgb));
-
-  /* ---------- 身份色（body[data-role] 切换） ---------- */
-  --gl-role-rgb: var(--gl-c1-rgb);
-
-  /* ---------- 字体 ---------- */
-  --gl-font-sans: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Source Han Sans SC",
+  /* ---------- 字体（两族克制体系：中文现代无衬线 + 精密等宽代码体） ---------- */
+  --font-sans: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Source Han Sans SC",
     "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
-  --gl-font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua",
-    Georgia, "Songti SC", "STSong", serif;
-  --gl-font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, "Courier New",
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, "Courier New",
     monospace;
 
-  /* 字号阶梯（工作台以 14/15 为正文） */
-  --gl-fs-xs: 12px;
-  --gl-fs-sm: 13px;
-  --gl-fs-base: 14.5px;
-  --gl-fs-md: 16px;
-  --gl-fs-lg: 20px;
-  --gl-fs-xl: 26px;
-  --gl-fs-2xl: 34px;
-  --gl-fs-display: clamp(46px, 6.4vw, 94px);
+  /* ---------- 精密字号阶梯 ---------- */
+  --fs-11: 11.5px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-24: 24px;
+  --fs-32: 32px;
 
-  /* ---------- 间距（4 的倍数） ---------- */
-  --gl-sp-1: 4px;
-  --gl-sp-2: 8px;
-  --gl-sp-3: 12px;
-  --gl-sp-4: 16px;
-  --gl-sp-5: 20px;
-  --gl-sp-6: 24px;
-  --gl-sp-8: 32px;
-  --gl-sp-10: 40px;
-  --gl-sp-12: 48px;
+  /* ---------- 4pt 空间节律 ---------- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
 
-  /* ---------- 圆角 ---------- */
-  --gl-r-xs: 6px;
-  --gl-r-sm: 10px;
-  --gl-r-md: 14px;
-  --gl-r-lg: 20px;
-  --gl-r-xl: 28px;
-  --gl-r-2xl: 40px;
-  --gl-r-pill: 999px;
+  /* ---------- 光学仪器圆角阶梯（面板 12px、控件 7px、标签 4px） ---------- */
+  --r-tag: 4px;
+  --r-ctl: 7px;
+  --r-panel: 12px;
 
-  /* ---------- 阴影 ---------- */
-  --gl-shadow-sm: 0 6px 18px -10px rgb(0 0 0 / 0.5);
-  --gl-shadow-md: 0 24px 60px -24px rgb(0 0 0 / 0.55);
-  --gl-shadow-lg: 0 40px 90px -30px rgb(0 0 0 / 0.65);
-  --gl-inner-hl: inset 0 1px 0 rgb(var(--gl-text-rgb) / 0.08);
-
-  /* ---------- 动效（节奏偏慢、偏柔，见规范 §5） ---------- */
-  --gl-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --gl-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --gl-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --gl-dur-fast: 0.2s; /* 悬停颜色 */
-  --gl-dur: 0.4s; /* 常规状态切换 */
-  --gl-dur-slow: 0.7s; /* 面板、展开 */
-  --gl-dur-enter: 1.1s; /* 入场显现 */
+  /* ---------- 戏剧化物理阻尼曲线 ---------- */
+  --t-fast: 150ms;
+  --t: 240ms;
+  --t-slow: 420ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.48, 0.64, 1);
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* ---------- 层级 ---------- */
   --gl-z-nav: 50;
   --gl-z-dropdown: 60;
   --gl-z-dialog: 80;
   --gl-z-toast: 90;
-  --gl-z-grain: 100;
 
-  color-scheme: dark;
+  /* ========================================================================
+     兼容令牌桥接（无损承接全站既有选择器）
+     ======================================================================== */
+  --gl-text: var(--ink);
+  --gl-text-2: var(--ink-2);
+  --gl-muted: var(--ink-3);
+  --gl-faint: var(--ink-3);
+  --gl-c1: var(--pen);
+  --gl-c2: var(--green);
+  --gl-c3: var(--pen-hover);
+  --gl-c4: var(--amber);
+  --gl-c5: var(--pen);
+  --gl-solid: var(--sheet);
+  --gl-line: var(--rule);
+  --gl-line-strong: var(--rule-strong);
+  --gl-control-line: var(--control);
+  --gl-glass: var(--sheet);
+  --gl-glass-strong: var(--sheet);
+  --gl-shadow-sm: var(--shadow-ctl);
+  --gl-shadow-md: var(--shadow-pop);
+  --gl-shadow-lg: var(--shadow-pop);
+  --gl-inner-hl: none;
+
+  --gl-success-rgb: var(--gl-c2-rgb);
+  --gl-warning-rgb: var(--gl-c4-rgb);
+  --gl-info-rgb: var(--gl-c1-rgb);
+  --gl-success: var(--green);
+  --gl-warning: var(--amber);
+  --gl-info: var(--pen);
+  --gl-danger: var(--red);
+  --gl-role-rgb: var(--gl-c1-rgb);
+
+  --gl-font-sans: var(--font-sans);
+  --gl-font-serif: var(--font-sans);
+  --gl-font-mono: var(--font-mono);
+
+  --gl-fs-xs: var(--fs-12);
+  --gl-fs-sm: var(--fs-13);
+  --gl-fs-base: var(--fs-14);
+  --gl-fs-md: var(--fs-16);
+  --gl-fs-lg: var(--fs-20);
+  --gl-fs-xl: var(--fs-24);
+  --gl-fs-2xl: 30px;
+  --gl-fs-display: clamp(32px, 3.6vw, 50px);
+
+  --gl-sp-1: var(--sp-1);
+  --gl-sp-2: var(--sp-2);
+  --gl-sp-3: var(--sp-3);
+  --gl-sp-4: var(--sp-4);
+  --gl-sp-5: var(--sp-5);
+  --gl-sp-6: var(--sp-6);
+  --gl-sp-8: var(--sp-8);
+  --gl-sp-10: var(--sp-10);
+  --gl-sp-12: 48px;
+
+  --gl-r-xs: var(--r-tag);
+  --gl-r-sm: var(--r-ctl);
+  --gl-r-md: var(--r-ctl);
+  --gl-r-lg: var(--r-panel);
+  --gl-r-xl: var(--r-panel);
+  --gl-r-2xl: var(--r-panel);
+  --gl-r-pill: 999px;
+
+  --gl-ease-out: var(--ease);
+  --gl-ease-spring: var(--ease-spring);
+  --gl-ease-in-out: var(--ease);
+  --gl-dur-fast: var(--t-fast);
+  --gl-dur: var(--t);
+  --gl-dur-slow: var(--t-slow);
+  --gl-dur-enter: var(--t);
+
+  /* 旧工作台语义令牌桥接 */
+  --canvas: var(--page);
+  --sidebar: var(--cover);
+  --paper: var(--sheet);
+  --surface: var(--sheet-2);
+  --mist: var(--sheet-2);
+
+  --muted: var(--ink-3);
+  --quiet: var(--ink-3);
+  --line: var(--rule);
+  --control-line: var(--control);
+  --ink-line: var(--rule-strong);
+  --fog: var(--ink-3);
+
+  --accent: var(--pen);
+  --accent-hover: var(--pen-hover);
+  --accent-soft: var(--pen-tint);
+  --accent-ink: var(--pen);
+  --apricot: var(--pen);
+  --blue: var(--pen);
+
+  --success: var(--green);
+  --success-soft: var(--green-tint);
+  --danger: var(--red);
+  --danger-soft: var(--red-tint);
+  --warning: var(--amber);
+  --warning-soft: var(--amber-tint);
+
+  --dark: var(--sheet);
+  --teal: var(--pen);
+  --sea: var(--pen);
+  --sea-soft: var(--pen-tint);
+  --gold: var(--amber);
+  --gold-soft: var(--amber-tint);
+
+  --on-ink: var(--on-cover);
+  --on-ink-muted: var(--on-cover-2);
+  --on-ink-line: var(--cover-line);
+  --spine: var(--cover);
+  --spine-2: var(--cover-2);
+  --accent-on-ink: var(--on-cover);
+  --gold-on-ink: var(--on-cover-2);
+  --sea-glow: var(--pen-tint);
+  --gold-line: var(--rule-strong);
+  --accent-glow: var(--pen-tint);
+
+  --font-body: var(--font-sans);
+  --font-display: var(--font-sans);
+  --font-outlier: var(--font-mono);
+
+  --space-3xs: 4px;
+  --space-2xs: 8px;
+  --space-xs: 12px;
+  --space-sm: 16px;
+  --space-md: 20px;
+  --space-lg: 28px;
+  --space-xl: 40px;
+  --space-2xl: 56px;
+  --text-xs: var(--fs-12);
+  --text-sm: var(--fs-14);
+  --text-md: 15px;
+  --text-lg: var(--fs-16);
+  --text-xl: var(--fs-20);
+  --text-display: var(--fs-24);
+
+  --radius: var(--r-panel);
+  --radius-input: var(--r-ctl);
+  --radius-pill: var(--r-ctl);
+
+  --shadow: none;
+  --shadow-raised: var(--shadow-card);
+  --shadow-floating: var(--shadow-pop);
+  --shadow-dialog: var(--shadow-pop);
+  --highlight-inset: none;
+  --focus-glow: none;
+  --glow-apricot: transparent;
+
+  --duration-press: var(--t-fast);
+  --duration-state: var(--t);
+  --duration-enter: var(--t);
+  --duration-emphasis: var(--t-slow);
+  --duration-data: var(--t-slow);
+  --ease-out: var(--ease);
+  --ease-out-expo: var(--ease-expo);
+  --ease-emphasis: var(--ease-spring);
+  --ease-draw: var(--ease-expo);
+  --stagger: 0ms;
+
+  --banner-height: 56px;
 }
-
-body[data-role="student"] {
-  --gl-role-rgb: var(--gl-c2-rgb);
-}
-
-/* 旧令牌名到新令牌的映射见 tokens-bridge.css（替换 apps/web/tokens.css）。 */
-
-/* Legacy semantic token bridge (merged from apps/web/tokens.css) */
-/* ==========================================================================
-   tokens-bridge.css —— 直接替换 apps/web/tokens.css 的内容
-   --------------------------------------------------------------------------
-   apps/web/DESIGN.md 规定「换肤时令牌名保持稳定」。本文件保留旧令牌的全部名称，
-   只把值改为指向 Glass Lab 新令牌（--gl-*，定义在 glass/tokens.css）。
-   引入顺序要求：glass/tokens.css 必须先于本文件加载（见 02-IMPLEMENTATION_PLAN.md §2）。
-
-   语义变化说明（旧浅色 → 新深色）：
-   · ink / on-ink：旧版「墨色表面」是深色反白区。新版整站都是深色，
-     on-ink 统一为浅色文字，spine（侧栏）为略浅一档的深色。
-   · --dark 原本是「墨色实底按钮」，新版改为不透明深色表面，
-     主操作请改用 .gl-btn--primary（身份色实底）。
-   · --font-display：新版中文标题使用粗黑体，衬线只用于英文点缀与数字，
-     因此映射到无衬线；需要衬线的地方使用 .gl-serif 或 var(--gl-font-serif)。
-   · 对比度（以 bronze 为例，在 --canvas 上）：ink ≈15:1、muted ≈6.5:1、
-     control-line ≈3.4:1、accent ≈9:1。四套配色均满足 ≥4.5:1 / ≥3:1，
-     可用 handoff/tools/contrast-check.mjs 复核。
-   ========================================================================== */
-:root {
-  /* ---------- 表面 ---------- */
-  --canvas: var(--gl-bg);
-  --sidebar: var(--gl-bg-2);
-  --paper: rgb(var(--gl-surface-rgb) / 0.78);
-  --surface: rgb(var(--gl-text-rgb) / 0.05);
-  --mist: var(--surface);
-
-  /* ---------- 文字与线 ---------- */
-  --ink: var(--gl-text);
-  --muted: var(--gl-muted);
-  --quiet: var(--gl-muted);
-  --line: var(--gl-line);
-  --control-line: var(--gl-control-line);
-  --ink-line: var(--gl-control-line);
-  --fog: var(--gl-faint);
-
-  /* ---------- 主色（身份色跟随 body[data-role]） ---------- */
-  --accent: rgb(var(--gl-role-rgb));
-  --accent-hover: var(--gl-c3);
-  --accent-soft: rgb(var(--gl-role-rgb) / 0.14);
-  --accent-ink: var(--gl-c3);
-  --apricot: var(--gl-c3);
-  --blue: var(--gl-c5);
-
-  /* ---------- 语义色 ---------- */
-  --success: var(--gl-success);
-  --success-soft: rgb(var(--gl-success-rgb) / 0.14);
-  --danger: var(--gl-danger);
-  --danger-soft: rgb(var(--gl-danger-rgb) / 0.14);
-  --warning: var(--gl-warning);
-  --warning-soft: rgb(var(--gl-warning-rgb) / 0.14);
-
-  /* ---------- 辅助色 ---------- */
-  --dark: var(--gl-solid);
-  --teal: var(--gl-c5);
-  --sea: var(--gl-c5);
-  --sea-soft: rgb(var(--gl-c5-rgb) / 0.14);
-  --gold: var(--gl-c1);
-  --gold-soft: rgb(var(--gl-c1-rgb) / 0.14);
-
-  /* ---------- 「墨色表面」（侧栏、登录封面、Agent 刊头） ---------- */
-  --on-ink: var(--gl-text);
-  --on-ink-muted: var(--gl-muted);
-  --on-ink-line: var(--gl-line);
-  --spine: var(--gl-bg-2);
-  --spine-2: rgb(var(--gl-surface-rgb));
-  --accent-on-ink: var(--gl-c1);
-  --gold-on-ink: var(--gl-c3);
-  --sea-glow: rgb(var(--gl-c5-rgb) / 0.16);
-  --gold-line: rgb(var(--gl-c1-rgb) / 0.28);
-  --accent-glow: rgb(var(--gl-c1-rgb) / 0.22);
-
-  /* ---------- 字体 ---------- */
-  --font-body: var(--gl-font-sans);
-  --font-display: var(--gl-font-sans);
-  --font-outlier: var(--gl-font-mono);
-
-  /* ---------- 间距与字号（保持旧值，避免版式整体位移） ---------- */
-  --space-3xs: 0.25rem;
-  --space-2xs: 0.5rem;
-  --space-xs: 0.75rem;
-  --space-sm: 1rem;
-  --space-md: 1.5rem;
-  --space-lg: 2rem;
-  --space-xl: 3rem;
-  --space-2xl: 4rem;
-  --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-md: 1rem;
-  --text-lg: 1.25rem;
-  --text-xl: 1.75rem;
-  --text-display: 2rem;
-
-  /* ---------- 圆角（新版更圆润） ---------- */
-  --radius: var(--gl-r-lg);
-  --radius-input: var(--gl-r-md);
-  --radius-pill: var(--gl-r-pill);
-
-  /* ---------- 阴影与光 ---------- */
-  --shadow: var(--gl-shadow-sm);
-  --shadow-raised: var(--gl-shadow-md);
-  --shadow-floating: var(--gl-shadow-lg);
-  --shadow-dialog: var(--gl-shadow-lg);
-  --highlight-inset: var(--gl-inner-hl);
-  --focus-glow: 0 0 0 4px rgb(var(--gl-role-rgb) / 0.18);
-  --glow-apricot: rgb(var(--gl-c1-rgb) / 0.25);
-
-  /* ---------- 动效（整体比旧版更慢、更柔） ---------- */
-  --duration-press: 120ms;
-  --duration-state: 200ms;
-  --duration-enter: 900ms;
-  --duration-emphasis: 1200ms;
-  --duration-data: 1800ms;
-  --ease-out: var(--gl-ease-out);
-  --ease-out-expo: var(--gl-ease-out);
-  --ease-emphasis: var(--gl-ease-in-out);
-  --ease-draw: cubic-bezier(0.4, 0.1, 0.2, 1);
-  --stagger: 120ms;
-
-  --banner-height: 4rem;
-  color-scheme: dark;
 }

@@ -172,7 +172,7 @@ function tabKeydown(event: KeyboardEvent, index: number) {
 .finding-count { color: var(--accent); font-variant-numeric: tabular-nums; }
 .reader-reading { margin-top: 1.5rem; }
 .reader-findings-link { display: flex; margin-top: .75rem; }
-.reader-warning { border-left: 3px solid var(--warning); padding: .8rem 1rem; margin-bottom: 1.25rem; background: var(--warning-soft); overflow-wrap: anywhere; }
+.reader-warning { border: 1px solid var(--amber); border-radius: var(--r-ctl); padding: .8rem 1rem; margin-bottom: 1.25rem; background: var(--amber-tint); overflow-wrap: anywhere; }
 .reader-warning p { font-size: .85rem; line-height: 1.8; }
 
 .project-reader { min-width: 0; color: var(--ink); }
@@ -185,8 +185,6 @@ function tabKeydown(event: KeyboardEvent, index: number) {
 .reader-tabs button:hover { background: transparent; color: var(--accent); }
 .reader-panel { min-width: 0; }
 .reader-overview { padding: 1.65rem 1.8rem 1.55rem; background: var(--paper); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; }
-.reader-kicker { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .75rem; font-weight: 550; line-height: 1.7; }
-.reader-kicker svg { color: var(--accent); flex: 0 0 auto; }
 .reader-overview h2 { font-size: 1.1rem; margin: .55rem 0 .75rem; }
 .overview-text { font-size: 1.06rem; line-height: 1.95; color: var(--ink); white-space: pre-wrap; margin: 0; max-width: 88ch; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .overview-text.expanded { display: block; }
@@ -302,13 +300,12 @@ function tabKeydown(event: KeyboardEvent, index: number) {
 .reader-panel > :nth-child(2) { animation-delay: .08s; }
 .reader-panel > :nth-child(3) { animation-delay: .16s; }
 .reader-panel > :nth-child(n + 4) { animation-delay: .24s; }
-.reader-kicker { font-family: var(--font-outlier); font-weight: 400; letter-spacing: .16em; font-size: .6875rem; }
 .reader-overview { padding: .25rem 0 1.75rem; background: transparent; border: 0; border-radius: 0; }
 .reader-overview h2 { font-size: 1.125rem; line-height: 1.5; letter-spacing: 0; margin: 0 0 .5rem; }
 .overview-text { font-size: 1.0625rem; line-height: 2; }
-.reader-stack > span, .reader-stack details span { border-radius: 0; background: transparent; border-color: var(--ink-line); font-family: var(--font-outlier); letter-spacing: .04em; }
-.reader-takeaway { padding: 1.25rem 1.5rem; border: 0; border-left: 2px solid var(--accent); background: color-mix(in srgb, var(--accent-soft) 70%, transparent); }
-.takeaway-label { font-family: var(--font-outlier); letter-spacing: .14em; }
+.reader-stack > span, .reader-stack details span { border-radius: 0; background: transparent; border-color: var(--ink-line); font-family: var(--font-outlier); letter-spacing: .02em; }
+.reader-takeaway { padding: 1.25rem 1.5rem; border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--rule)); border-radius: var(--r-panel); background: color-mix(in srgb, var(--accent-soft) 70%, transparent); }
+.takeaway-label { font-family: var(--font-outlier); letter-spacing: 0; }
 .takeaway-copy h3 { font-size: 1.125rem; letter-spacing: .03em; }
 .reader-flow-summary { margin-top: 1.75rem; padding: 1.1rem 0 0; border: 0; border-top: 1px solid var(--ink); border-radius: 0; background: transparent; }
 .reader-section-heading h2 { font-size: 1.125rem; letter-spacing: .04em; }
@@ -340,7 +337,7 @@ function tabKeydown(event: KeyboardEvent, index: number) {
 .reader-entry-body { padding-left: 3.75rem; }
 .reader-article { border-bottom: 1px solid var(--line); }
 .reader-status, .reader-confidence { border-radius: 0; font-family: var(--font-outlier); letter-spacing: .06em; }
-.reader-next-step { padding: .6rem 0 .6rem 1rem; background: transparent; border-left: 2px solid var(--ink); border-radius: 0; }
+.reader-next-step { padding: .6rem 1rem; background: var(--sheet-2); border: 1px solid var(--rule); border-radius: var(--r-ctl); }
 .reader-next-step strong { font-family: var(--font-display); letter-spacing: .04em; }
 .reader-verification, .reader-limits { border-top: 1px solid var(--ink); }
 .reader-verification summary, .reader-limits summary { font-family: var(--font-display); font-weight: 600; letter-spacing: .04em; }
@@ -357,9 +354,5 @@ function tabKeydown(event: KeyboardEvent, index: number) {
   .reader-takeaway { padding: 1.1rem 1rem; }
   .reader-entry-index { min-width: 2rem; font-size: 1.35rem; }
   .reader-entry-body { padding-left: .25rem; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .project-reader *, .project-reader *::before, .project-reader *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
-  .project-reader :deep(details::details-content) { transition: none !important; }
 }
 </style>

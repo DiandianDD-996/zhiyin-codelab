@@ -7,6 +7,9 @@ import { registerAssignmentRoutes } from "./coursework/assignments.js";
 import { registerImportRoutes } from "./coursework/imports.js";
 import { registerSubmissionRoutes } from "./coursework/submissions.js";
 import { registerEvaluationRoutes } from "./coursework/evaluations.js";
+import { registerWorkbenchRoutes } from "./coursework/workbench.js";
+import { registerClassesHubRoutes } from "./coursework/classes-hub.js";
+import { registerAnalyticsAndPoolRoutes } from "./coursework/analytics.js";
 import { registerCourseworkBackground } from "./coursework/background.js";
 
 export {
@@ -39,6 +42,9 @@ export async function registerCoursework(
     registerImportRoutes(routes, deps);
     registerSubmissionRoutes(routes, deps);
     registerEvaluationRoutes(routes, deps);
+    registerWorkbenchRoutes(routes, deps);
+    registerClassesHubRoutes(routes, deps);
+    registerAnalyticsAndPoolRoutes(routes, deps);
   });
   if (enabled && options.background !== false) {
     registerCourseworkBackground(api, deps);

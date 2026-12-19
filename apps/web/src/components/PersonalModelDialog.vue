@@ -50,7 +50,7 @@ const canKeep = computed(
 const ready = computed(() => state.value?.enabled && !busy.value);
 let requestController: AbortController | undefined;
 onUnmounted(() => requestController?.abort());
-async function request<T = any>(url: string, options: RequestInit = {}, testing = false): Promise<T> {
+async function request<T = unknown>(url: string, options: RequestInit = {}, testing = false): Promise<T> {
   const controller = new AbortController();
   requestController = controller;
   const timeout = window.setTimeout(() => controller.abort(), testing ? 40000 : 15000);
@@ -153,7 +153,10 @@ async function submit(action: "save" | "test" | "remove") {
   busy.value = action;
   try {
     if (action === "test") {
-      const result = await request("/model-settings/test", {
+      const result = await request<{
+        elapsedMs: number;
+        usage?: { inputTokens: number; outputTokens: number } | null;
+      }>("/model-settings/test", {
         method: "POST",
         body: JSON.stringify(payload()),
       }, true);
@@ -196,10 +199,7 @@ defineExpose({ open });
     "
   >
     <header class="model-head">
-      <div>
-        <p class="model-eyebrow">知因 / 我的分析模型</p>
-        <h2 id="personal-model-title">个人模型设置</h2>
-      </div>
+      <h2 id="personal-model-title">个人模型设置</h2>
       <button
         class="model-close"
         type="button"
@@ -403,7 +403,6 @@ defineExpose({ open });
 .personal-model { width: min(58rem, calc(100vw - 2rem)); max-height: 90dvh; padding: 0; overflow-y: auto; scroll-padding-block: 7rem 1rem; }
 .model-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-md); border-bottom: 1px solid var(--line); background: var(--paper); }
 .model-head h2 { margin: 0; font-size: 1.5rem; }
-.model-eyebrow { color: var(--muted); font-size: var(--text-xs); margin: 0 0 var(--space-3xs); }
 .model-close { min-width: 44px; flex-shrink: 0; padding: var(--space-2xs); }
 .model-identity { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); padding: var(--space-sm) var(--space-md); background: var(--surface); color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .model-identity b { color: var(--ink); margin-left: auto; font-weight: 500; }
@@ -415,14 +414,73 @@ defineExpose({ open });
 .vendor-options label { display: flex; flex-direction: row; align-items: center; gap: var(--space-2xs); margin: 0; min-height: 44px; padding: var(--space-2xs) var(--space-xs); border: 1px solid var(--line); border-radius: var(--radius-input); cursor: pointer; font-size: var(--text-xs); }
 .vendor-options label.chosen { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
 .vendor-options input { margin: 0; }
-.model-field { margin: var(--space-md) 0; }
-.model-field small { font-weight: 400; }
-.model-presets { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: -.6rem; }
-.model-presets button { min-height: 44px; padding: .35rem .65rem; font-size: .75rem; font-weight: 500; background: var(--surface); }
-.model-presets button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
-.model-advanced { border-top: 1px solid var(--line); margin-top: var(--space-md); }
-.model-advanced summary { font-size: var(--text-sm); }
-.model-advanced summary span { font-size: var(--text-xs); color: var(--muted); font-weight: 400; }
+.model-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: var(--space-md) 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.model-field :is(input, select, textarea) {
+  width: 100%;
+  box-sizing: border-box;
+}
+.model-field small {
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.model-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -6px 0 var(--space-md);
+}
+.model-presets button {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  background: var(--surface);
+}
+.model-presets button[aria-pressed="true"] {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  font-weight: 600;
+}
+.model-advanced {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-input);
+  margin-top: var(--space-md);
+  padding: 0 14px;
+  background: var(--paper);
+}
+.model-advanced summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+.model-advanced[open] {
+  padding-bottom: 12px;
+}
+.model-advanced[open] summary {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.model-advanced summary span {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-weight: 400;
+}
 .model-billing { padding-left: var(--space-md); border-left: 1px solid var(--line); min-width: 0; }
 .model-billing > svg { color: var(--accent); margin-bottom: var(--space-sm); }
 .billing-label { color: var(--muted); font-size: var(--text-xs); margin-bottom: var(--space-2xs); }

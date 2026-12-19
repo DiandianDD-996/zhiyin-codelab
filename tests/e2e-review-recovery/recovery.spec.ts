@@ -85,8 +85,8 @@ test('recovers a closed-page draft without writes and fences a changed server re
   await reopened.setViewportSize({width:390,height:844});
   await reopened.getByRole('region',{name:'本机草稿恢复'}).screenshot({path:info.outputPath('draft-recovery-mobile.png')});
   expect(await reopened.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
-  reopened.once('dialog',dialog=>dialog.accept());
   await reopened.getByRole('button',{name:'删除本机草稿副本',exact:true}).click();
+  await reopened.getByRole('dialog',{name:'删除本机草稿'}).getByRole('button',{name:'确认删除',exact:true}).click();
   await expect(copies).toHaveCount(0);
   await reopened.reload(); await expect(reopened.getByRole('region',{name:'本机草稿恢复'})).not.toContainText('找到了');
 });

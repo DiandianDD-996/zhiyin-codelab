@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="bronze">
+<html lang="zh-CN" data-theme="paper" data-chroma-axis="mineral">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#0d0c0b" />
-    <style>html { background: #0d0c0b; color-scheme: dark; }</style>
-    <script>try{const t=localStorage.getItem('codelab-theme');if(['bronze','celadon','ochre','rose'].includes(t))document.documentElement.dataset.theme=t}catch{}</script>
+    <meta name="theme-color" content="#f3f5f7" />
+    <style>html { background: #f3f5f7; color-scheme: light; }</style>
+    <script>try{const s=localStorage.getItem('codelab-theme');const dark=s==='lamp'||(s==='system'&&matchMedia('(prefers-color-scheme: dark)').matches)||['bronze','celadon','ochre','rose'].includes(s||'');const k=dark?'lamp':'paper';const bg=dark?'#0a1218':'#f3f5f7';const cs=dark?'dark':'light';const r=document.documentElement;r.dataset.theme=k;r.style.background=bg;r.style.colorScheme=cs;const mt=document.querySelector('meta[name="theme-color"]');if(mt)mt.setAttribute('content',bg);}catch{}</script>
     <meta
       name="description"
-      content="知因 CodeLab：以运行证据连接项目实训、教师复核与学习反馈。"
+      content="知因 CodeLab：以固定代码快照、行级证据对位与教师签发连接编程实训。"
     />
-    <title>CodeLab · 智能代码实验平台</title>
+    <title>知因 CodeLab · 光谱检定实训工作台</title>
   </head>
   <body>
     <div id="app"></div>

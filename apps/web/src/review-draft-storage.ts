@@ -1,23 +1,27 @@
 import type { FeedbackItem } from '@codelab/contracts/v2';
+import type { TeacherJudgmentDraft } from './lib/types/review';
 
 export type ReviewDraft = {
   id: string; revisionId: string; savedAt: string; feedback: FeedbackItem[];
-  judgments: Record<string, any>; publicEvidenceIds: string[]; correctionReason: string;
+  judgments: Record<string, TeacherJudgmentDraft>; publicEvidenceIds: string[]; correctionReason: string;
 };
 export type DraftBundle = { current: ReviewDraft | null; preserved: ReviewDraft[] };
 const MAX_BYTES = 1_000_000, MAX_AGE = 7 * 24 * 3600_000;
 const key = (userId: string, runId: string) => `codelab:review-draft:v1:${userId}:${runId}`;
-const text = (value: unknown) => typeof value === 'string' && value.length <= 20000;
-function validDraft(value: any): value is ReviewDraft {
-  return value && text(value.id) && text(value.revisionId) && Number.isFinite(Date.parse(value.savedAt))
+const text = (value: unknown): value is string => typeof value === 'string' && value.length <= 20000;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+function validDraft(value: unknown): value is ReviewDraft {
+  if (!isRecord(value)) return false;
+  return text(value.id) && text(value.revisionId) && text(value.savedAt) && Number.isFinite(Date.parse(value.savedAt))
     && text(value.correctionReason) && Array.isArray(value.feedback) && value.feedback.length <= 15
-    && value.feedback.every((f: any) => f && text(f.criterionId) && text(f.observation) && text(f.possibleCause) && text(f.nextStep))
-    && value.judgments && typeof value.judgments === 'object' && !Array.isArray(value.judgments)
+    && value.feedback.every((f) => isRecord(f) && text(f.criterionId) && text(f.observation) && text(f.possibleCause) && text(f.nextStep))
+    && isRecord(value.judgments)
     && Object.keys(value.judgments).length <= 80
-    && Object.values(value.judgments).every((j: any) => j && typeof j.enabled === 'boolean'
-      && ['case','manualCriterion'].includes(j.targetType) && text(j.targetId)
-      && ['passed','failed','not_run','manual'].includes(j.verdict) && text(j.reason) && text(j.verificationNote)
-      && ['evidence_review','manual_reproduction','other_documented'].includes(j.verificationMethod)
+    && Object.values(value.judgments).every((j) => isRecord(j) && typeof j.enabled === 'boolean'
+      && typeof j.targetType === 'string' && ['case','manualCriterion'].includes(j.targetType) && text(j.targetId)
+      && typeof j.verdict === 'string' && ['passed','failed','not_run','manual'].includes(j.verdict) && text(j.reason) && text(j.verificationNote)
+      && typeof j.verificationMethod === 'string' && ['evidence_review','manual_reproduction','other_documented'].includes(j.verificationMethod)
       && Array.isArray(j.evidenceRefs) && j.evidenceRefs.length <= 100)
     && Array.isArray(value.publicEvidenceIds) && value.publicEvidenceIds.length <= 1000
     && value.publicEvidenceIds.every(text);

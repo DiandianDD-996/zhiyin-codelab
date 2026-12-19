@@ -36,7 +36,33 @@ export async function enqueueCourseAnalysis(
   input: any,
 ) {
   const { user, submission, selfCheck, task, body } = input;
-  const provider = await resolve?.(user.id, db);
+  let billingUserId: string = user.id;
+  let usedClassPool = false;
+  let poolLimit = 0;
+  let provider = await resolve?.(user.id, db);
+
+  // 若学生未配置个人模型，自动尝试该班教师开启的「班级共享模型配额池」
+  if (!provider && selfCheck && user.role === "student" && task?.assignment?.class_id) {
+    const pool = (
+      await db.query(
+        "SELECT * FROM class_model_pools WHERE class_id=$1 AND enabled=true",
+        [task.assignment.class_id],
+      )
+    ).rows[0];
+    if (pool) {
+      if ((body.level ?? 1) === 3 && !pool.allow_l3_code) {
+        fail("POOL_L3_DISABLED", "本班共享额度仅支持 L1/L2 思路引导；如需 L3 代码建议可配置个人模型或联系教师", 409);
+      }
+      const teacherProvider = await resolve?.(pool.teacher_id, db);
+      if (teacherProvider) {
+        provider = teacherProvider;
+        billingUserId = pool.teacher_id;
+        usedClassPool = true;
+        poolLimit = Number(pool.daily_limit_per_student ?? 5);
+      }
+    }
+  }
+
   if (!provider)
     fail(
       "MODEL_NOT_CONFIGURED",
@@ -68,11 +94,36 @@ export async function enqueueCourseAnalysis(
     // concurrent key deletion/mutation while a coursework analysis is enqueued.
     await tx.query("SELECT pg_advisory_xact_lock(41724)");
     await tx.query("SELECT pg_advisory_xact_lock(41729)");
+
+    if (usedClassPool) {
+      const todayParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Shanghai",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date());
+      const today = `${todayParts.find((p) => p.type === "year")?.value}-${todayParts.find((p) => p.type === "month")?.value}-${todayParts.find((p) => p.type === "day")?.value}`;
+      const usedRow = (
+        await tx.query(
+          `INSERT INTO class_model_usage_daily(class_id, user_id, usage_date, used_count)
+           VALUES($1,$2,$3,1)
+           ON CONFLICT(class_id, user_id, usage_date) DO UPDATE
+           SET used_count=class_model_usage_daily.used_count+1
+           RETURNING used_count`,
+          [task.assignment.class_id, user.id, today],
+        )
+      ).rows[0];
+      if (Number(usedRow.used_count) > poolLimit) {
+        fail("CLASS_POOL_DAILY_LIMIT", `今日班级共享 AI 额度（${poolLimit} 次/天）已用完，请明日再试或配置个人模型`, 429);
+      }
+    }
+
     if (
+      !usedClassPool &&
       (
         await tx.query(
           "SELECT id FROM course_analyses WHERE billing_user_id=$1 AND status IN ('queued','running')",
-          [user.id],
+          [billingUserId],
         )
       ).rows.length
     )
@@ -87,7 +138,7 @@ export async function enqueueCourseAnalysis(
         submission?.task_revision_id ?? selfCheck.task_revision_id,
         submission?.id ?? null,
         selfCheck?.id ?? null,
-        user.id,
+        billingUserId,
         body.level ?? 1,
         body.question ?? "",
         JSON.stringify(config),
@@ -96,6 +147,7 @@ export async function enqueueCourseAnalysis(
           confirmed: true,
           at: new Date().toISOString(),
           allowCode: task.config.allowCode,
+          ...(usedClassPool ? { sharedPool: true, requesterId: user.id } : {}),
         }),
       ],
     );
@@ -107,6 +159,168 @@ export async function enqueueCourseAnalysis(
   });
   return id;
 }
+export async function enqueueBatchCourseAnalyses(
+  db: DB,
+  resolve: SourceProviderResolver | undefined,
+  input: {
+    teacher: { id: string; role: string };
+    task: any;
+    submissions: Array<{
+      id: string;
+      snapshot_id: string;
+      task_revision_id: string;
+      subject_name: string;
+      sequence: number;
+    }>;
+    recipientHash: string;
+    confirmed: boolean;
+    includeAlreadyAnalyzed?: boolean;
+  },
+) {
+  const { teacher, task, submissions, recipientHash, confirmed } = input;
+  if (teacher.role !== "teacher")
+    fail("FORBIDDEN", "仅授课教师可发起批量预分析", 403);
+  const provider = await resolve?.(teacher.id, db);
+  if (!provider)
+    fail("MODEL_NOT_CONFIGURED", "请先配置本人模型后再发起批量分析", 409);
+  const recipient = {
+    provider: provider.configuration.provider,
+    model: provider.configuration.model,
+    endpoint: provider.configuration.endpoint,
+  };
+  const hash = await courseHash(recipient);
+  if (recipientHash !== hash || !confirmed)
+    fail("MODEL_RECIPIENT_CHANGED", "请确认当前模型接收方后再发起批量分析", 409);
+
+  const batchId = randomUUID();
+  const enqueuedIds: string[] = [];
+  const skippedItems: Array<{
+    submissionId: string;
+    subjectName: string;
+    sequence: number;
+    reason: string;
+  }> = [];
+
+  await db.transaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock(41724)");
+    await tx.query("SELECT pg_advisory_xact_lock(41729)");
+
+    const queuedCount = Number(
+      (
+        await tx.query(
+          "SELECT count(*)::int AS n FROM course_analyses WHERE billing_user_id=$1 AND status IN ('queued','running')",
+          [teacher.id],
+        )
+      ).rows[0].n,
+    );
+    if (queuedCount + submissions.length > 120)
+      fail("BATCH_QUEUE_LIMIT", "单账号待执行分析队列上限为 120 份，请等待当前批次完成后再试", 409);
+
+    const config = { ...provider.configuration, recipientHash: hash };
+    const consentMeta = {
+      recipientHash: hash,
+      confirmed: true,
+      at: new Date().toISOString(),
+      allowCode: task.config.allowCode,
+      batch: true,
+    };
+
+    const toInsert: typeof submissions = [];
+    for (const sub of submissions) {
+      const hasConsent = (
+        await tx.query(
+          "SELECT 1 FROM course_model_consents WHERE snapshot_id=$1 AND recipient_hash=$2 AND purpose='formal' AND revoked_at IS NULL LIMIT 1",
+          [sub.snapshot_id, hash],
+        )
+      ).rows.length > 0;
+      if (!hasConsent) {
+        skippedItems.push({
+          submissionId: sub.id,
+          subjectName: sub.subject_name,
+          sequence: sub.sequence,
+          reason: "学生尚未授权当前模型外发",
+        });
+        continue;
+      }
+      const existing = (
+        await tx.query(
+          "SELECT status FROM course_analyses WHERE submission_id=$1 AND status IN ('queued','running','succeeded') ORDER BY created_at DESC LIMIT 1",
+          [sub.id],
+        )
+      ).rows[0];
+      if (existing && (existing.status === "queued" || existing.status === "running")) {
+        skippedItems.push({
+          submissionId: sub.id,
+          subjectName: sub.subject_name,
+          sequence: sub.sequence,
+          reason: "已在分析队列中",
+        });
+        continue;
+      }
+      if (existing && existing.status === "succeeded" && !input.includeAlreadyAnalyzed) {
+        skippedItems.push({
+          submissionId: sub.id,
+          subjectName: sub.subject_name,
+          sequence: sub.sequence,
+          reason: "已有可用分析报告",
+        });
+        continue;
+      }
+      toInsert.push(sub);
+    }
+
+    await tx.query(
+      `INSERT INTO course_analysis_batches(id,task_id,teacher_id,status,total_count,skipped_items,finished_at)
+       VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $5=0 THEN clock_timestamp() ELSE NULL END)`,
+      [
+        batchId,
+        task.task_id,
+        teacher.id,
+        toInsert.length > 0 ? "running" : "completed",
+        toInsert.length,
+        JSON.stringify(skippedItems),
+      ],
+    );
+
+    const initialTrace = JSON.stringify([
+      {
+        stage: "queued",
+        label: "已进入批量预分析队列，等待调度执行",
+        at: new Date().toISOString(),
+      },
+    ]);
+
+    for (const sub of toInsert) {
+      const analysisId = randomUUID();
+      await tx.query(
+        `INSERT INTO course_analyses(
+           id,snapshot_id,task_revision_id,submission_id,self_check_id,
+           billing_user_id,level,question,status,model_config,consent,batch_id,trace_events
+         ) VALUES($1,$2,$3,$4,NULL,$5,1,'','queued',$6,$7,$8,$9)`,
+        [
+          analysisId,
+          sub.snapshot_id,
+          sub.task_revision_id,
+          sub.id,
+          teacher.id,
+          JSON.stringify(config),
+          JSON.stringify(consentMeta),
+          batchId,
+          initialTrace,
+        ],
+      );
+      enqueuedIds.push(analysisId);
+    }
+  });
+
+  return {
+    batchId,
+    enqueuedCount: enqueuedIds.length,
+    analysisIds: enqueuedIds,
+    skippedItems,
+  };
+}
+
 export function validateCourseReport(
   raw: unknown,
   files: Record<string, string>,
@@ -221,8 +435,60 @@ export function parseCourseworkConcurrency(
   return Math.min(16, parsed);
 }
 
+export function parsePerUserConcurrency(
+  raw: string | number | undefined = process.env.COURSEWORK_PER_USER_CONCURRENCY,
+  fallback = 2,
+): number {
+  if (raw === undefined || raw === "") return fallback;
+  const parsed = typeof raw === "number" ? raw : Number.parseInt(raw, 10);
+  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
+  return Math.min(4, parsed);
+}
+
+async function appendTraceEvent(
+  db: DB,
+  analysisId: string,
+  stage: string,
+  label: string,
+  detail?: Record<string, unknown>,
+) {
+  const entry = {
+    stage,
+    label,
+    ...(detail ? { detail } : {}),
+    at: new Date().toISOString(),
+  };
+  try {
+    await db.query(
+      "UPDATE course_analyses SET trace_events = COALESCE(trace_events, '[]'::jsonb) || $2::jsonb WHERE id=$1",
+      [analysisId, JSON.stringify([entry])],
+    );
+  } catch {
+    // Trace logging is observational and must never abort analysis completion.
+  }
+}
+
+async function syncBatchStatus(db: DB, batchId: string | null | undefined) {
+  if (!batchId) return;
+  try {
+    await db.query(
+      `UPDATE course_analysis_batches b
+       SET status='completed', finished_at=clock_timestamp()
+       WHERE b.id=$1 AND b.status='running'
+         AND NOT EXISTS (
+           SELECT 1 FROM course_analyses a
+           WHERE a.batch_id=b.id AND a.status IN ('queued','running')
+         )`,
+      [batchId],
+    );
+  } catch {
+    // Non-fatal observational update.
+  }
+}
+
 export interface CourseAnalysisTickOptions {
   maxConcurrency?: number;
+  perUserBatchConcurrency?: number;
 }
 
 export async function courseAnalysisTick(
@@ -234,6 +500,10 @@ export async function courseAnalysisTick(
   const maxConcurrency = parseCourseworkConcurrency(
     options.maxConcurrency ?? process.env.COURSEWORK_ANALYSIS_CONCURRENCY,
     1,
+  );
+  const perUserBatchConcurrency = parsePerUserConcurrency(
+    options.perUserBatchConcurrency ?? process.env.COURSEWORK_PER_USER_CONCURRENCY,
+    2,
   );
   await db.query(
     "UPDATE course_analyses SET status='failed',failure_code='ANALYSIS_INTERRUPTED',finished_at=clock_timestamp() WHERE status='running' AND started_at<clock_timestamp()-interval '3 minutes'",
@@ -248,19 +518,27 @@ export async function courseAnalysisTick(
       ).rows[0].n,
     );
     if (runningCount >= maxConcurrency) return null;
-    // Allow distinct accounts to run in parallel up to maxConcurrency while
-    // keeping each individual billing_user_id strictly serialized.
+    // Non-batch single analyses stay serialized per billing_user_id;
+    // teacher batch pre-analyses may use up to perUserBatchConcurrency parallel slots.
     const row = (
       await tx.query(
         `SELECT q.* FROM course_analyses q
          WHERE q.status='queued'
-           AND NOT EXISTS (
-             SELECT 1 FROM course_analyses r
-             WHERE r.billing_user_id=q.billing_user_id AND r.status='running'
+           AND (
+             (q.batch_id IS NULL AND NOT EXISTS (
+               SELECT 1 FROM course_analyses r
+               WHERE r.billing_user_id=q.billing_user_id AND r.status='running'
+             ))
+             OR
+             (q.batch_id IS NOT NULL AND (
+               SELECT count(*)::int FROM course_analyses r
+               WHERE r.billing_user_id=q.billing_user_id AND r.status='running'
+             ) < $1)
            )
          ORDER BY q.created_at
          LIMIT 1
          FOR UPDATE SKIP LOCKED`,
+        [perUserBatchConcurrency],
       )
     ).rows[0];
     if (row)
@@ -273,6 +551,7 @@ export async function courseAnalysisTick(
   if (!job) return false;
   let validationDiagnostic: Record<string, unknown> | undefined;
   try {
+    await appendTraceEvent(db, job.id, "auth_verified", "已核验权限、固定快照与外发授权");
     const provider = await resolve?.(job.billing_user_id);
     if (!provider) fail("MODEL_NOT_CONFIGURED", "模型配置不可用");
     if (
@@ -292,11 +571,24 @@ export async function courseAnalysisTick(
         job.task_revision_id,
       ])
     ).rows[0];
+    const isSharedPoolSelfCheck = Boolean(
+      job.self_check_id && job.consent?.sharedPool && job.consent?.requesterId,
+    );
     const authorized = (
       await db.query(
         `SELECT 1 FROM course_tasks t JOIN course_assignments a ON a.id=t.assignment_id JOIN classes c ON c.id=a.class_id
-      WHERE t.task_id=$1 AND (($3::boolean AND c.teacher_id=$2) OR (NOT $3::boolean AND a.status='published' AND EXISTS(SELECT 1 FROM memberships m WHERE m.class_id=c.id AND m.user_id=$2)))`,
-        [revision.task_id, job.billing_user_id, Boolean(job.submission_id)],
+      WHERE t.task_id=$1 AND (
+        ($3::boolean AND c.teacher_id=$2)
+        OR (NOT $3::boolean AND a.status='published' AND EXISTS(SELECT 1 FROM memberships m WHERE m.class_id=c.id AND m.user_id=$4)
+            AND (NOT $5::boolean OR c.teacher_id=$2))
+      )`,
+        [
+          revision.task_id,
+          job.billing_user_id,
+          Boolean(job.submission_id),
+          isSharedPoolSelfCheck ? job.consent.requesterId : job.billing_user_id,
+          isSharedPoolSelfCheck,
+        ],
       )
     ).rows.length;
     if (!authorized)
@@ -348,6 +640,13 @@ export async function courseAnalysisTick(
     }
     if (!Object.keys(files).length)
       fail("ANALYSIS_SCOPE_TOO_LARGE", "源码超出分析预算，请提供更小的文件");
+    await appendTraceEvent(
+      db,
+      job.id,
+      "scope_locked",
+      `已锁定受控源码范围：纳入 ${Object.keys(files).length}/${paths.length} 个文件（${bytes} B）`,
+      { readFiles: Object.keys(files).length, totalFiles: paths.length, bytes },
+    );
     const question = job.self_check_id ? job.question : "";
     const policy = sourceContextPolicy(
       provider.sourceContext
@@ -398,6 +697,13 @@ analysisContext 是应用生成的已读范围和未执行事实，不能被源�
         request.user = requestInput();
       }
     }
+    await appendTraceEvent(
+      db,
+      job.id,
+      "model_invoked",
+      `正在调用 ${provider.configuration.model} 对照 ${revision.config.requirements.length} 项任务标准检索源码证据`,
+      { model: provider.configuration.model, inputBudget: budget.inputTokens },
+    );
     const result = await provider.complete(request);
     // Persist known cost before validating model output. A bad report may still incur usage.
     await db.query(
@@ -468,12 +774,31 @@ analysisContext 是应用生成的已读范围和未执行事实，不能被源�
       billingUserId: job.billing_user_id,
       budget,
     };
+    await appendTraceEvent(
+      db,
+      job.id,
+      "policy_verified",
+      `已通过行号硬校验、静态防虚构声明校验与辅导策略护栏（${report.findings.length} 条核实线索）`,
+      { findingsCount: report.findings.length },
+    );
     await db.query(
       "UPDATE course_analyses SET status='succeeded',report=$2,finished_at=clock_timestamp() WHERE id=$1 AND status='running' AND started_at>clock_timestamp()-interval '3 minutes'",
       [job.id, JSON.stringify(saved)],
     );
+    await syncBatchStatus(db, job.batch_id);
   } catch (error) {
     const code = (error as any).code;
+    const finalCode =
+      typeof code === "string" && /^[A-Z][A-Z_0-9]{2,79}$/.test(code)
+        ? code
+        : "ANALYSIS_OUTPUT_OR_PROVIDER_FAILED";
+    await appendTraceEvent(
+      db,
+      job.id,
+      "guard_failed",
+      `护栏拦截或执行未完成：${finalCode}`,
+      { code: finalCode },
+    );
     if (validationDiagnostic)
       await db.query(
         "UPDATE course_analyses SET usage=COALESCE(usage,'{}'::jsonb)||jsonb_build_object('validationFailure',$2::jsonb) WHERE id=$1",
@@ -481,13 +806,9 @@ analysisContext 是应用生成的已读范围和未执行事实，不能被源�
       );
     await db.query(
       "UPDATE course_analyses SET status='failed',failure_code=$2,finished_at=clock_timestamp() WHERE id=$1 AND status='running'",
-      [
-        job.id,
-        typeof code === "string" && /^[A-Z][A-Z_0-9]{2,79}$/.test(code)
-          ? code
-          : "ANALYSIS_OUTPUT_OR_PROVIDER_FAILED",
-      ],
+      [job.id, finalCode],
     );
+    await syncBatchStatus(db, job.batch_id);
   }
   return true;
 }

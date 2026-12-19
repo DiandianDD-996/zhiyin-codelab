@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import StudioSelect from '../components/StudioSelect.vue';
-import AnimatedNumber from '../components/AnimatedNumber.vue';
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import StudioSearch from "../components/StudioSearch.vue";
 import PersonalModelDialog from '../components/PersonalModelDialog.vue';
@@ -8,18 +7,23 @@ import RuleHistory from '../components/RuleHistory.vue';
 import type { PersonalModelState } from '@codelab/contracts/model-settings';
 import { useRoute } from "vue-router";
 import { apiV2, useSession } from "../api";
+import { useVisibilityPolling } from "../composables/useVisibilityPolling";
 import type { RuleSnapshot, TaskPackManifest } from "@codelab/contracts/v2";
 import { LIMITS_V1 } from "@codelab/contracts/v2";
+import type { TaskV2Detail, TaskV2SubmissionItem } from "../lib/types/review";
+const props = defineProps<{
+  initialTask?: TaskV2Detail | null;
+}>();
 const session = useSession(),
   id = String(useRoute().params.id);
-const task = ref<any>(null),
-  submissions = ref<any[]>([]),
+const task = ref<TaskV2Detail | null>(props.initialTask ?? null),
+  submissions = ref<TaskV2SubmissionItem[]>([]),
   error = ref(""),
   message = ref(""),
   busy = ref(false);
 const selectedPack = ref(""),
   enabled = ref<string[]>([]),
-  parameters = ref<Record<string, any>>({}),
+  parameters = ref<Record<string, string | number | boolean | null>>({}),
   confirmed = ref(false);
 const submissionQuery = ref("");
 const submissionTotal = ref(0), nextSubmissionCursor = ref<string | null>(null), historyLoading = ref(false);
@@ -27,9 +31,9 @@ async function loadEarlier() {
   if (historyLoading.value || !nextSubmissionCursor.value) return;
   historyLoading.value = true;
   try {
-    const list = await apiV2(`/tasks/${id}/submissions?after=${encodeURIComponent(nextSubmissionCursor.value)}`);
+    const list = await apiV2<{ items: TaskV2SubmissionItem[]; total: number; nextCursor: string | null }>(`/tasks/${id}/submissions?after=${encodeURIComponent(nextSubmissionCursor.value)}`);
     const seen = new Set(submissions.value.map(item => item.submissionId));
-    submissions.value.push(...list.items.filter((item: any) => !seen.has(item.submissionId)));
+    submissions.value.push(...list.items.filter((item) => !seen.has(item.submissionId)));
     submissionTotal.value = list.total;
     nextSubmissionCursor.value = list.nextCursor;
   } catch (e) { error.value = (e as Error).message; }
@@ -45,7 +49,7 @@ async function refreshModel() {
 }
 const requirementsOpen = window.matchMedia("(min-width: 1001px)").matches;
 const submissionFilter = ref("all");
-const submissionGroup = (item: any) =>
+const submissionGroup = (item: TaskV2SubmissionItem) =>
   !item.latestRun
     ? "saved"
     : terminal(item.latestRun.status)
@@ -74,8 +78,7 @@ const runningCount = computed(
 );
 const file = ref<File | null>(null);
 let uploadKey = crypto.randomUUID(),
-  ruleKey = crypto.randomUUID(),
-  timer: ReturnType<typeof setInterval>;
+  ruleKey = crypto.randomUUID();
 const pendingRunRequests = new Map<string, {body: string; key: string}>();
 let writeController: AbortController | undefined;
 let uploadRuleId: string | undefined;
@@ -153,13 +156,15 @@ watch(
     ruleKey = crypto.randomUUID();
   },
 );
-async function load() {
+async function load(reuseInitial?: boolean | Event) {
   if (historyLoading.value) return;
   historyLoading.value = true;
   error.value = '';
   try {
     const [detail, list] = await Promise.all([
-      apiV2(`/tasks/${id}`),
+      reuseInitial === true && props.initialTask
+        ? Promise.resolve(props.initialTask)
+        : apiV2<TaskV2Detail>(`/tasks/${id}`),
       apiV2(`/tasks/${id}/submissions`),
     ]);
     task.value = detail;
@@ -179,7 +184,7 @@ async function load() {
           (p: TaskPackManifest) =>
             p.contentHash === detail.currentRule?.packManifestHash,
         )
-          ? detail.currentRule.packManifestHash
+          ? detail.currentRule?.packManifestHash
           : undefined) ??
         detail.availablePacks?.[0]?.contentHash ??
         "";
@@ -227,7 +232,7 @@ function selectFile(event: Event) {
   uploadRuleId = undefined;
 }
 async function upload() {
-  if (!file.value || !currentRule.value || task.value?.template.available === false) return;
+  if (!file.value || !currentRule.value || task.value?.template?.available === false) return;
   await act(async () => {
     const form = new FormData();
     form.append("file", file.value!);
@@ -240,15 +245,15 @@ async function upload() {
       },
       body: form,
     }, 135000);
-    message.value = `提交已保存，源码指纹 ${saved.sourceManifestSha256.slice(0, 12)}。${task.value.executionAvailable ? "可以在下方创建检查。" : "执行服务尚未开放，提交已保留。"}`;
+    message.value = `提交已保存，源码指纹 ${saved.sourceManifestSha256.slice(0, 12)}。${task.value?.executionAvailable ? "可以在下方创建检查。" : "执行服务尚未开放，提交已保留。"}`;
     await load();
   });
 }
-async function start(item: any) {
+async function start(item: TaskV2SubmissionItem) {
   await act(async () => {
     const body = JSON.stringify({
       ...(item.latestRun && terminal(item.latestRun.status) ? { retryOfRunId: item.latestRun.runId } : {}),
-      ...(task.value.personalModelBilling ? { personalAnalysisMode: personalAnalysisMode.value } : {}),
+      ...(task.value?.personalModelBilling ? { personalAnalysisMode: personalAnalysisMode.value } : {}),
     });
     const prior = pendingRunRequests.get(item.submissionId);
     const pending = prior?.body === body ? prior : {body, key: crypto.randomUUID()};
@@ -279,20 +284,21 @@ async function cancel(runId: string) {
     await load();
   });
 }
-onMounted(async () => {
-  await load();
-  if (task.value?.personalModelBilling) await refreshModel();
-  timer = setInterval(() => {
-    if (
-      !busy.value &&
-      submissions.value.some(
-        (s) => s.latestRun && !terminal(s.latestRun.status),
-      )
+const polling = useVisibilityPolling(() => {
+  if (
+    !busy.value &&
+    submissions.value.some(
+      (s) => s.latestRun && !terminal(s.latestRun.status),
     )
-      void load();
-  }, 4000);
+  )
+    void load();
+}, { intervalMs: 4000, mode: "interval" });
+onMounted(async () => {
+  await load(true);
+  if (task.value?.personalModelBilling) await refreshModel();
+  polling.start();
 });
-onUnmounted(() => { clearInterval(timer); writeController?.abort(); });
+onUnmounted(() => { polling.stop(); writeController?.abort(); });
 </script>
 <template>
   <PersonalModelDialog ref="modelDialog" @changed="refreshModel" />
@@ -311,32 +317,23 @@ onUnmounted(() => { clearInterval(timer); writeController?.abort(); });
           }}
         </p>
       </div>
-      <a v-if="task.template.available !== false" class="button" :href="task.template.downloadUrl">下载项目模板</a>
+      <a v-if="task.template?.available !== false" class="button" :href="task.template?.downloadUrl">下载项目模板</a>
       <p v-else class="notice" role="status">当前规则对应模板暂不可用，请联系教师确认后再提交。</p>
     </div>
     <p class="task-intro">{{ task.description }}</p>
     <div class="task-pulse" aria-label="任务进度">
       <div>
         <span>已保存提交</span
-        ><strong><AnimatedNumber :value="submissionTotal" /><small>份</small></strong>
+        ><strong>{{ submissionTotal }}<small>份</small></strong>
       </div>
       <div>
         <span>已加载记录中正在检查</span
-        ><strong><AnimatedNumber :value="runningCount" /><small>份</small></strong>
+        ><strong>{{ runningCount }}<small>份</small></strong>
       </div>
       <div>
         <span>本次验收要求</span
-        ><strong
-          ><AnimatedNumber :value="currentRule?.enabledCriterionIds.length ?? 0" /><small>项</small></strong
-        >
+        ><strong>{{ currentRule?.enabledCriterionIds.length ?? 0 }}<small>项</small></strong>
       </div>
-      <p>
-        {{
-          session.user?.role === "teacher"
-            ? "先看证据，\n再下判断。"
-            : "提交、检查，\n让进步可见。"
-        }}
-      </p>
     </div>
     <div class="task-desk">
       <aside class="task-rule-column">
@@ -470,7 +467,7 @@ onUnmounted(() => { clearInterval(timer); writeController?.abort(); });
               :disabled="busy"
               @change="selectFile"
               required /></label
-          ><button class="primary" :disabled="busy || !file || task.template.available === false">保存提交</button>
+          ><button class="primary" :disabled="busy || !file || task.template?.available === false">保存提交</button>
         </form>
         <section class="panel submission-records">
           <div class="section-heading">
@@ -530,7 +527,7 @@ onUnmounted(() => { clearInterval(timer); writeController?.abort(); });
                 new Date(item.createdAt).toLocaleString("zh-CN")
               }}</strong>
               <p class="small">
-                源码指纹 {{ item.sourceManifestSha256.slice(0, 12) }}
+                源码指纹 {{ item.sourceManifestSha256?.slice(0, 12) ?? "—" }}
               </p>
               <p :class="['status', item.latestRun?.status]">
                 {{

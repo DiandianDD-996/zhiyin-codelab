@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { courseworkEvaluationInput } from "../../../../packages/contracts/src/coursework.js";
 import {
   courseActor as actor,
   courseFail as fail,
@@ -43,15 +44,8 @@ export function registerEvaluationRoutes(
 
   routes.post("/course-submissions/:id/evaluations", async (req, reply) => {
     const user = actor(req);
-    const body = z
-      .object({
-        feedback: z.string().trim().min(1).max(5000),
-        outcome: z.enum(["achieved", "needs_revision", "pending"]),
-        analysisId: uuid.nullable().default(null),
-      })
-      .strict()
-      .parse(req.body);
-    const id = await db.transaction(async (tx) => {
+    const body = courseworkEvaluationInput.parse(req.body);
+    const result = await db.transaction(async (tx) => {
       const { submission, task } = await courseSubmissionAccess(
         tx,
         param(req),
@@ -82,21 +76,33 @@ export function registerEvaluationRoutes(
         ).rows[0].n,
       );
       const evaluationId = randomUUID();
+      const status = body.publishImmediately ? "published" : "draft";
       await tx.query(
-        "INSERT INTO course_evaluations(id,submission_id,teacher_id,revision,status,feedback,outcome,analysis_id) VALUES($1,$2,$3,$4,'draft',$5,$6,$7)",
+        `INSERT INTO course_evaluations(
+           id,submission_id,teacher_id,revision,status,feedback,outcome,analysis_id,
+           criterion_reviews,inline_comments,score,max_score,published_at
+         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CASE WHEN $5='published' THEN clock_timestamp() ELSE NULL END)`,
         [
           evaluationId,
           submission.id,
           user.id,
           n,
+          status,
           body.feedback,
           body.outcome,
           body.analysisId,
+          json(body.criterionReviews),
+          json(body.inlineComments),
+          body.score ?? null,
+          body.maxScore ?? null,
         ],
       );
-      return evaluationId;
+      if (status === "published") {
+        await audit(tx, user, "evaluation-published", evaluationId);
+      }
+      return { id: evaluationId, status, revision: n };
     });
-    return reply.code(201).send({ id });
+    return reply.code(201).send(result);
   });
 
   routes.post("/course-evaluations/:id/publish", async (req) => {
@@ -123,9 +129,51 @@ export function registerEvaluationRoutes(
     return { published: true };
   });
 
-  routes.get("/course-model-recipient", async (req) => ({
-    recipient: await courseRecipient(resolve, actor(req).id),
-  }));
+  routes.get("/course-model-recipient", async (req) => {
+    const user = actor(req);
+    const personal = await courseRecipient(resolve, user.id);
+    if (personal) return { recipient: personal, source: "personal" };
+    const q = z.object({ classId: uuid.optional() }).parse(req.query ?? {});
+    if (user.role === "student" && q.classId) {
+      const pool = (
+        await db.query(
+          `SELECT p.* FROM class_model_pools p
+           JOIN memberships m ON m.class_id=p.class_id
+           WHERE p.class_id=$1 AND m.user_id=$2 AND p.enabled=true`,
+          [q.classId, user.id],
+        )
+      ).rows[0];
+      if (pool) {
+        const shared = await courseRecipient(resolve, pool.teacher_id);
+        if (shared) {
+          const parts = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Shanghai",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).formatToParts(new Date());
+          const today = `${parts.find((p) => p.type === "year")?.value}-${parts.find((p) => p.type === "month")?.value}-${parts.find((p) => p.type === "day")?.value}`;
+          const used = Number(
+            (
+              await db.query(
+                "SELECT used_count FROM class_model_usage_daily WHERE class_id=$1 AND user_id=$2 AND usage_date=$3",
+                [q.classId, user.id, today],
+              )
+            ).rows[0]?.used_count ?? 0,
+          );
+          const limit = Number(pool.daily_limit_per_student ?? 5);
+          return {
+            recipient: shared,
+            source: "class_pool",
+            dailyLimit: limit,
+            remainingToday: Math.max(0, limit - used),
+            allowL3Code: Boolean(pool.allow_l3_code),
+          };
+        }
+      }
+    }
+    return { recipient: null, source: "none" };
+  });
 
   routes.post("/course-submissions/:id/model-consent", async (req, reply) => {
     const user = actor(req);
@@ -231,7 +279,7 @@ export function registerEvaluationRoutes(
       check,
       messages: (
         await db.query(
-          "SELECT id,level,question,status,report,usage,failure_code,model_config,billing_user_id,created_at FROM course_analyses WHERE self_check_id=$1 ORDER BY created_at",
+          "SELECT id,level,question,status,report,usage,failure_code,model_config,billing_user_id,trace_events,created_at FROM course_analyses WHERE self_check_id=$1 ORDER BY created_at",
           [check.id],
         )
       ).rows,

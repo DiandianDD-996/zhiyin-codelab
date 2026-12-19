@@ -6,6 +6,10 @@ import { createCourseworkApi } from '../lib/coursework-api';
 import CourseworkWriteRecovery from '../components/CourseworkWriteRecovery.vue';
 import CourseTaskOptions from "../components/CourseTaskOptions.vue";
 import { courseDeadline } from "../coursework-time";
+import type {
+  CourseAssignmentDetailResponse,
+  CourseStudentItem,
+} from "../lib/types/coursework";
 const route = useRoute(),
   session = useSession(),
   teacher = computed(() => session.user?.role === "teacher"),
@@ -19,10 +23,10 @@ async function reconcileWrite() {
   try { await writes.reconcile(load); } catch (e) { if (alive) error.value = (e as Error).message; }
 }
 function resumeWrites() { writes.resume(); error.value = ''; }
-const data = ref<any>(null),
+const data = ref<CourseAssignmentDetailResponse | null>(null),
   error = ref(""),
   busy = ref(false),
-  students = ref<any[]>([]),
+  students = ref<CourseStudentItem[]>([]),
   teamName = ref(""),
   selected = ref<string[]>([]),
   submitter = ref("");
@@ -43,7 +47,7 @@ async function load() {
     const result = await apiV2(`/assignments/${id}`);
     if (!alive) return false;
     data.value = result;
-    if (teacher.value) {
+    if (teacher.value && data.value) {
       const r = await api(
         `/classes/${data.value.assignment.class_id}/students`,
       );
@@ -120,48 +124,72 @@ onMounted(load);
     <template v-if="data"
       ><header class="course-heading">
         <div>
-          <p class="eyebrow">
-            {{ data.assignment.class_name }} /
+          <h1>{{ data.assignment.title }}</h1>
+          <p>
+            {{ data.assignment.class_name }} ·
             {{
               data.assignment.subject_mode === "team" ? "团队作业" : "个人作业"
             }}
+            · {{ data.assignment.status === "draft" ? "草稿" : "已发布" }}
           </p>
-          <h1>{{ data.assignment.title }}</h1>
         </div>
-        <button
-          v-if="teacher && data.assignment.status === 'draft'"
-          :disabled="busy || uncertain"
-          @click="
-            act(() => apiV2(`/assignments/${id}/publish`, { method: 'POST' }))
-          "
-        >
-          发布作业
-        </button>
+        <div class="course-head-actions">
+          <a
+            v-if="teacher"
+            :href="`/api/v2/assignments/${id}/export`"
+            class="nb-btn"
+          >
+            导出成绩 CSV
+          </a>
+          <button
+            v-if="teacher && data.assignment.status === 'draft'"
+            class="primary"
+            :disabled="busy || uncertain"
+            @click="
+              act(() => apiV2(`/assignments/${id}/publish`, { method: 'POST' }))
+            "
+          >
+            发布作业
+          </button>
+        </div>
       </header>
       <div class="course-list">
-        <RouterLink
+        <article
           v-for="(t, index) in data.tasks"
           :key="t.task_id"
-          :to="`/course-tasks/${t.task_id}`"
-          class="course-row"
-          ><div>
-            <p class="eyebrow">
-              T{{ index + 1 }} ·
+          class="course-row task-item-row"
+        >
+          <div class="task-item-main">
+            <RouterLink :to="`/course-tasks/${t.task_id}`" class="task-title-link">
+              <h2>{{ t.config.title }}</h2>
+            </RouterLink>
+            <p class="muted task-item-meta">
+              任务 {{ index + 1 }} ·
               {{ t.config.predecessorTaskId ? "连续任务" : "独立任务" }} · 修订
-              {{ t.revision_sequence }}
+              <span class="mono">R{{ t.revision_sequence }}</span>
             </p>
-            <h2>{{ t.config.title }}</h2>
             <p>{{ t.config.description }}</p>
             <p class="muted">
-              {{ teacher ? "提交主体" : "我的进度" }}：{{
+              {{ teacher ? "提交进度" : "我的进度" }}：<span class="mono">{{
                 t.progress.submitted
               }}
-              / {{ t.progress.expected }} 已提交 ·
-              {{ t.progress.reviewed }} 已发布评价
+              / {{ t.progress.expected }}</span> 已提交 ·
+              <span class="mono">{{ t.progress.reviewed }}</span> 已发布评价
             </p>
           </div>
-          <span>打开任务 →</span></RouterLink
-        >
+          <div class="course-row-actions">
+            <RouterLink
+              v-if="teacher"
+              :to="`/course-tasks/${t.task_id}/grade`"
+              class="nb-btn primary"
+            >
+              进入批改
+            </RouterLink>
+            <RouterLink :to="`/course-tasks/${t.task_id}`" class="nb-btn">
+              查看任务
+            </RouterLink>
+          </div>
+        </article>
       </div>
       <details v-if="teacher" class="course-panel">
         <summary>添加子任务</summary>
@@ -177,7 +205,7 @@ onMounted(load);
               v-model="taskForm.requirements"
               required
             /></label
-          ><label
+          ><div class="detail-form-pair"><label
             >前置任务<select v-model="taskForm.predecessorTaskId">
               <option value="">独立开始</option>
               <option
@@ -192,7 +220,7 @@ onMounted(load);
             >截止时间（北京时间）<input
               v-model="taskForm.dueAt"
               type="datetime-local" /></label
-          ><CourseTaskOptions v-model="taskForm" :local-only="session.teacherTrial" /><label v-if="!session.teacherTrial" class="course-check"
+          ></div><CourseTaskOptions v-model="taskForm" :local-only="session.teacherTrial" /><label v-if="!session.teacherTrial" class="course-check"
             ><input
               v-model="taskForm.allowCode"
               type="checkbox"
@@ -272,3 +300,26 @@ onMounted(load);
     <p v-else-if="!error" role="status">正在读取作业…</p>
   </section>
 </template>
+
+<style scoped>
+.task-title-link {
+  color: var(--ink);
+  text-decoration: none;
+}
+.task-title-link:hover h2 {
+  color: var(--pen);
+}
+.task-item-meta {
+  font-size: var(--fs-12);
+}
+.detail-form-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 640px) {
+  .detail-form-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

@@ -1,245 +1,216 @@
 /* ==========================================================================
-   Glass Lab · 基础层
-   依赖 tokens.css。负责：页面底色、环境光斑、颗粒、排版工具类、焦点、滚动条。
+   知因 CodeLab · 「实验记录本」基础排版与签名原子层
+   依赖 tokens.css。负责：记录纸底、蓝黑墨水正文、等宽数字、荧光笔选中与引用、
+   焦点环、滚动条、以及「修订痕迹」与「签发栏」两大产品签名动作。
    ========================================================================== */
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-html {
-  background: var(--gl-bg);
-  transition: background-color 0.6s var(--gl-ease-out);
-  -webkit-text-size-adjust: 100%;
-}
-body {
-  margin: 0;
-  min-height: 100vh;
-  color: var(--gl-text);
-  background: transparent;
-  font-family: var(--gl-font-sans);
-  font-size: var(--gl-fs-base);
-  line-height: 1.7;
-  -webkit-font-smoothing: antialiased;
-  font-synthesis: none;
-}
-::selection {
-  background: rgb(var(--gl-c1-rgb) / 0.3);
-  color: var(--gl-text);
-}
-:focus-visible {
-  outline: 2px solid var(--gl-c1);
-  outline-offset: 3px;
-  border-radius: var(--gl-r-xs);
-}
-
-/* 滚动条：细、低对比 */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgb(var(--gl-text-rgb) / 0.18) transparent;
-}
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-thumb {
-  background: rgb(var(--gl-text-rgb) / 0.14);
-  border: 3px solid transparent;
-  border-radius: 10px;
-  background-clip: padding-box;
-}
-::-webkit-scrollbar-thumb:hover {
-  background-color: rgb(var(--gl-text-rgb) / 0.24);
-}
-
-/* ---------- 环境光：三团缓慢漂移的弥散光（只用 transform，零重绘） ----------
-   <div class="gl-ambient" aria-hidden="true"><i></i><i></i><i></i></div>
-   放在 App 根部，所有页面共享。 */
-.gl-ambient {
-  position: fixed;
-  inset: 0;
-  z-index: -2;
-  overflow: hidden;
-  pointer-events: none;
-  background: radial-gradient(120% 80% at 50% 0%, var(--gl-bg-2), var(--gl-bg) 70%);
-}
-.gl-ambient i {
-  position: absolute;
-  width: 70vmax;
-  height: 70vmax;
-  border-radius: 50%;
-  opacity: 0.55;
-  will-change: transform;
-}
-.gl-ambient i:nth-child(1) {
-  left: -20vmax;
-  top: -25vmax;
-  background: radial-gradient(closest-side, rgb(var(--gl-c1-rgb) / 0.11), transparent);
-  animation: gl-drift-a 48s ease-in-out infinite alternate;
-}
-.gl-ambient i:nth-child(2) {
-  right: -25vmax;
-  top: 10vh;
-  background: radial-gradient(closest-side, rgb(var(--gl-c4-rgb) / 0.09), transparent);
-  animation: gl-drift-b 56s ease-in-out infinite alternate;
-}
-.gl-ambient i:nth-child(3) {
-  left: 20vw;
-  bottom: -35vmax;
-  background: radial-gradient(closest-side, rgb(var(--gl-c5-rgb) / 0.08), transparent);
-  animation: gl-drift-c 64s ease-in-out infinite alternate;
-}
-/* 工作台页面可加 .gl-ambient--calm，进一步降低存在感 */
-.gl-ambient--calm i {
-  opacity: 0.32;
-}
-@keyframes gl-drift-a {
-  to {
-    transform: translate3d(18vw, 14vh, 0) scale(1.15);
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
   }
-}
-@keyframes gl-drift-b {
-  to {
-    transform: translate3d(-16vw, 22vh, 0) scale(0.9);
-  }
-}
-@keyframes gl-drift-c {
-  to {
-    transform: translate3d(-12vw, -18vh, 0) scale(1.2);
-  }
-}
 
-/* 颗粒：极淡的胶片质感，消除大面积渐变的色带 */
-.gl-grain {
-  position: fixed;
-  inset: -50%;
-  z-index: var(--gl-z-grain);
-  pointer-events: none;
-  opacity: 0.05;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  mix-blend-mode: overlay;
-}
+  html {
+    margin: 0;
+    background: var(--page);
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-top: 76px;
+  }
 
-/* 光标光晕（仅精确指针设备，由 pointer.ts 驱动 transform） */
-.gl-cursor-glow {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 1;
-  width: 520px;
-  height: 520px;
-  margin: -260px 0 0 -260px;
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(closest-side, rgb(var(--gl-c1-rgb) / 0.08), transparent 70%);
-  will-change: transform;
-  opacity: 0;
-  transition: opacity 0.8s;
-}
-.gl-cursor-glow.is-on {
-  opacity: 1;
-}
-@media (hover: none) {
-  .gl-cursor-glow {
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--ink);
+    background: var(--page);
+    font-family: var(--font-sans);
+    font-size: var(--fs-14);
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    font-synthesis: none;
+  }
+
+  ::selection {
+    background: var(--marker);
+    color: var(--ink);
+  }
+  html[data-theme="lamp"] ::selection {
+    background: color-mix(in srgb, var(--pen) 38%, transparent);
+    color: var(--ink);
+  }
+
+  a {
+    color: var(--pen);
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+  a:hover {
+    color: var(--pen-hover);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--pen);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    margin: 0;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+    min-width: 0;
+  }
+
+  code,
+  .mono,
+  .gl-mono {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 滚动条：克制纸面比例 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule-strong) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--rule-strong);
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 10px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--control);
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+
+  /* 无障碍隐藏与辅助类 */
+  .sr-only,
+  .gl-sr-only,
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .muted,
+  .gl-muted {
+    color: var(--ink-3);
+  }
+
+  /* 表单字段兜底：凡直接包裹文本/数字输入框、下拉框或文本域的 label，默认纵向排布防重叠 */
+  label:not(.nb-field):not(.cv-draft-end):not(.class-select-wrap):not(.course-check):not(.checkbox-label):has(
+      > input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+      > select,
+      > textarea
+    ) {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  /* ==========================================================================
+     「玄青光谱」一等共享原子、原生折叠面板指示与两大签名动作（收归 @layer base）
+     ========================================================================== */
+
+  /* 全站原生 <details><summary> 统一展开折角指示图标，杜绝 display:flex 吞掉原生三角 */
+  :where(.workspace, dialog, .landing-page) details:not(.rv-more):not(.reading-more):not(.no-chevron) > summary {
+    position: relative;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    padding-right: 28px;
+    cursor: pointer;
+    user-select: none;
+  }
+  :where(.workspace, dialog, .landing-page) details:not(.rv-more):not(.reading-more):not(.no-chevron) > summary::-webkit-details-marker {
     display: none;
   }
-}
+  :where(.workspace, dialog, .landing-page) details:not(.rv-more):not(.reading-more):not(.no-chevron) > summary::after {
+    content: "";
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    border-right: 1.75px solid var(--ink-3);
+    border-bottom: 1.75px solid var(--ink-3);
+    transform: translateY(-65%) rotate(45deg);
+    transition: transform var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+    pointer-events: none;
+    flex: none;
+  }
+  :where(.workspace, dialog, .landing-page) details:not(.rv-more):not(.reading-more):not(.no-chevron)[open] > summary::after {
+    transform: translateY(-35%) rotate(-135deg);
+    border-color: var(--pen);
+  }
+  :where(.workspace, dialog, .landing-page) details:not(.rv-more):not(.reading-more):not(.no-chevron) > summary:hover::after {
+    border-color: var(--ink);
+  }
 
-/* ---------- 排版工具类 ---------- */
-.gl-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--gl-font-mono);
-  font-size: var(--gl-fs-xs);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--gl-muted);
-}
-.gl-eyebrow::before {
-  content: "";
-  width: 22px;
-  height: 1px;
-  background: rgb(var(--gl-role-rgb));
-}
-.gl-display {
-  margin: 0;
-  font-size: var(--gl-fs-display);
-  line-height: 1.06;
-  font-weight: 900;
-  letter-spacing: -0.035em;
-}
-.gl-h1 {
-  margin: 0;
-  font-size: clamp(28px, 3.2vw, 40px);
-  line-height: 1.2;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-.gl-h2 {
-  margin: 0;
-  font-size: var(--gl-fs-xl);
-  line-height: 1.25;
-  font-weight: 800;
-  letter-spacing: -0.015em;
-}
-.gl-h3 {
-  margin: 0;
-  font-size: var(--gl-fs-lg);
-  line-height: 1.35;
-  font-weight: 700;
-}
-.gl-section-title {
-  margin: 14px 0 0;
-  font-size: clamp(34px, 4.6vw, 64px);
-  line-height: 1.12;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-.gl-lede {
-  color: var(--gl-text-2);
-  font-size: var(--gl-fs-md);
-  line-height: 1.85;
-}
-.gl-serif {
-  font-family: var(--gl-font-serif);
-  font-style: italic;
-  font-weight: 400;
-  letter-spacing: -0.01em;
-}
-.gl-mono {
-  font-family: var(--gl-font-mono);
-}
-.gl-num {
-  font-variant-numeric: tabular-nums;
-}
-.gl-muted {
-  color: var(--gl-muted);
-}
-.gl-accent {
-  color: var(--gl-c1);
-}
-/* 相邻色相渐变文字：每屏最多 1～2 处 */
-.gl-gradient-text {
-  background: linear-gradient(100deg, var(--gl-c3), var(--gl-c1) 45%, var(--gl-c4));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.gl-gradient-text--cool {
-  background-image: linear-gradient(100deg, var(--gl-c2), var(--gl-c5));
-}
-
-/* 屏幕阅读器专用 */
-.gl-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
+/* 统一页头：全站只有一种——标题 + 一行说明 + 右侧操作，底部 1px 线，无卡片无侧条 */
+.nb-page-head,
+.workspace .page-heading,
+.workspace .evidence-heading,
+.workspace .course-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  padding: 0 0 var(--sp-5);
+  margin: 0 0 var(--sp-6);
   border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.nb-page-head h1,
+.workspace .page-heading h1,
+.workspace .evidence-heading h1,
+.workspace .course-heading h1 {
+  font-size: var(--fs-24);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0;
+  margin: 0;
+}
+.nb-page-head p,
+.workspace .page-heading p,
+.workspace .evidence-heading p,
+.workspace .course-heading p {
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.6;
+  margin: 6px 0 0;
+  max-width: 68ch;
+}
+.nb-page-head .actions,
+.workspace .page-heading .actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  flex: none;
+}
+
+/* 共享组件原语（.nb-btn / .nb-field / .nb-seg / .nb-tag / .nb-panel / .nb-signoff）已全部提升至 @layer components */
 }

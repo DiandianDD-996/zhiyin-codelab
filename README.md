@@ -24,7 +24,7 @@
 | 模块 | 技术与职责 |
 | --- | --- |
 | [师生工作台](apps/web/src) | Vue 3、TypeScript、Pinia，6 层统一 Glass Lab 样式体系。桌面并排阅读引用，窄屏弹窗核对；写入回执不确定时先对账，不盲目重发。 |
-| [业务 API](apps/api/src) | Fastify、PostgreSQL（23 个版本化迁移含高频性能索引）。处理账号权限、异步认证、脱敏结构化日志、提交快照、可配置多账户并发后台分析与教师发布。 |
+| [业务 API](apps/api/src) | Fastify、PostgreSQL（26 个版本化迁移管理 60 张业务表，含高频性能索引与班级共享模型池）。处理账号权限、异步认证、脱敏结构化日志、提交快照、可配置多账户并发后台分析与教师发布。 |
 | [受限 Agent](apps/api/src/agent-v2.ts) | LangGraph 4 节点纯状态有向图（`decide` → `run_tool` / `schedule_repair` / `verify_final`），约束调用次数和 Token 预算；模型失败仍可查看基础报告。 |
 | [执行器](apps/runner) | 对已获准的开发样本，在受控环境构建并采集浏览器证据。与普通项目的静态阅读分开。 |
 

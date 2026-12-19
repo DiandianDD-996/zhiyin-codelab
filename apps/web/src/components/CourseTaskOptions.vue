@@ -1,22 +1,18 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends CourseTaskOptionsModel">
 import { computed } from 'vue';
+import type { CourseTaskOptionsModel } from '../lib/types/coursework';
 const props = defineProps<{
   localOnly?: boolean;
-  modelValue: {
-    allowedSources: string[];
-    requiredPaths: string[];
-    scope: string[];
-    starter: string;
-  };
+  modelValue: T;
 }>();
-const emit = defineEmits<{ "update:modelValue": [value: any] }>();
+const emit = defineEmits<{ "update:modelValue": [value: T] }>();
 const sources = computed(() => ({
   snippet: "代码片段",
   files: "文件 / 多文件",
   zip: "ZIP 压缩包",
   ...(!props.localOnly ? { gitee: "Gitee 仓库", github: "GitHub 仓库" } : {}),
 }));
-function update(key: string, value: unknown) {
+function update<K extends keyof CourseTaskOptionsModel>(key: K, value: CourseTaskOptionsModel[K]) {
   emit("update:modelValue", { ...props.modelValue, [key]: value });
 }
 function paths(event: Event) {

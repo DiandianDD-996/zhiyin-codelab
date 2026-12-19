@@ -1,26 +1,66 @@
 <script setup lang="ts">
 import StudioSelect from '../components/StudioSelect.vue';
-import { ref, onMounted, onUnmounted } from "vue";
+import { ref, onMounted } from "vue";
 import { useRoute } from "vue-router";
 import { api, useSession } from "../api";
+import { useVisibilityPolling } from "../composables/useVisibilityPolling";
 import {
   statusLabels,
   defaultCriteria,
   type Criterion,
 } from "@codelab/contracts";
 import { Download, Upload, ArrowUpRight, RefreshCw } from "lucide-vue-next";
+interface LegacyTaskRule {
+  version: number;
+  template_version?: string;
+  criteria: Criterion[];
+}
+
+interface LegacyTaskDetail {
+  id: string;
+  title: string;
+  description: string;
+  rules: LegacyTaskRule[];
+}
+
+interface LegacySubmissionItem {
+  id: string;
+  name: string;
+  sha256: string;
+  rule_version: number;
+  status: string;
+  outcome?: string | null;
+  model_status?: string | null;
+  created_at: string;
+  run_id?: string | null;
+}
+
+interface LegacyTaskSummary {
+  statuses: Record<string, number>;
+  buildErrors: number;
+  infraErrors: number;
+  failures: Record<string, number>;
+}
+
 const id = String(useRoute().params.id),
   s = useSession(),
-  task = ref<any>(null),
-  items = ref<any[]>([]),
+  task = ref<LegacyTaskDetail | null>(null),
+  items = ref<LegacySubmissionItem[]>([]),
   error = ref(""),
   message = ref(""),
   busy = ref(false),
   showRules = ref(false),
   criteria = ref<Criterion[]>([]),
-  summary = ref<any>(null),
+  summary = ref<LegacyTaskSummary | null>(null),
   file = ref<File | null>(null);
-let timer: ReturnType<typeof setInterval>;
+const polling = useVisibilityPolling(() => {
+  if (
+    items.value.some((i) =>
+      ["queued", "building", "analyzing"].includes(i.status),
+    )
+  )
+    void load();
+}, { intervalMs: 4000, mode: "interval" });
 async function load() {
   try {
     const [t, list] = await Promise.all([
@@ -38,17 +78,9 @@ async function load() {
   }
 }
 onMounted(() => {
-  load();
-  timer = setInterval(() => {
-    if (
-      items.value.some((i) =>
-        ["queued", "building", "analyzing"].includes(i.status),
-      )
-    )
-      load();
-  }, 4000);
+  void load();
+  polling.start();
 });
-onUnmounted(() => clearInterval(timer));
 async function run(submissionId: string) {
   try {
     await api(`/submissions/${submissionId}/runs`, {
@@ -124,7 +156,6 @@ const date = (value: string) =>
   <template v-if="task"
     ><div class="page-heading">
       <div>
-        <p class="eyebrow">VUE PROJECT LAB</p>
         <h1>{{ task.title }}</h1>
         <p class="muted">
           模板 {{ task.rules[0]?.template_version ?? "暂无旧版规则" }} ·
@@ -324,7 +355,7 @@ const date = (value: string) =>
                     >
                       {{ item.run_id ? "重新检查" : "发起检查" }}</button
                     ><button
-                      v-if="item.status === 'queued' && s.businessVersion === 1"
+                      v-if="item.status === 'queued' && s.businessVersion === 1 && item.run_id"
                       class="text-button"
                       @click="cancel(item.run_id)"
                     >
@@ -343,7 +374,7 @@ const date = (value: string) =>
           <summary>高频未满足项 · 所有运行，含重跑</summary>
           <p v-for="(n, k) in summary.failures">
             {{
-              task.rules[0].criteria.find((c: any) => c.id === k)?.title ?? k
+              task.rules[0]?.criteria.find((c) => c.id === k)?.title ?? k
             }}：{{ n }} 次
           </p>
         </details>

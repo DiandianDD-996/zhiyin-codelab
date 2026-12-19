@@ -6,7 +6,7 @@ const UNKNOWN_OUTCOME_MESSAGE =
 
 export interface ReviewMutationOptions {
   timeoutMs?: number;
-  request?: (url: string, options?: RequestInit) => Promise<any>;
+  request?: (url: string, options?: RequestInit) => Promise<unknown>;
 }
 
 /**

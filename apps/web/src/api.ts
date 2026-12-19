@@ -67,8 +67,8 @@ async function sessionRequest(url: string, options: RequestInit = {}) {
   }
 }
 export const useSession = defineStore("session", () => {
-  const logoutGuards = new Set<() => boolean>();
-  function beforeLogout(guard: () => boolean) {
+  const logoutGuards = new Set<() => boolean | Promise<boolean>>();
+  function beforeLogout(guard: () => boolean | Promise<boolean>) {
     logoutGuards.add(guard);
     return () => { logoutGuards.delete(guard); };
   }
@@ -136,7 +136,7 @@ export const useSession = defineStore("session", () => {
   }
   async function logout() {
     if (loggingOut.value || authenticating.value) return;
-    for (const guard of logoutGuards) if (!guard()) return;
+    for (const guard of logoutGuards) if (!(await guard())) return;
     const account = user.value;
     loggingOut.value = true;
     logoutError.value = "";

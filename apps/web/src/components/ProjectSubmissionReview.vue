@@ -3,7 +3,7 @@ import { citationRange } from '../lib/source-evidence';
 import { accountDisplayName } from '../lib/account-display';
 import StudioSelect from './StudioSelect.vue';
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { Award, BookOpen, Check, MessageSquare, Sparkles, X } from 'lucide-vue-next';
+import { Award, BookOpen, Check, MessageSquare, X } from 'lucide-vue-next';
 import { apiV2, useSession } from '../api';
 import PersonalModelDialog from './PersonalModelDialog.vue';
 import SourceCostControls from './SourceCostControls.vue';
@@ -186,7 +186,7 @@ onUnmounted(() => { disposed = true; readSequence++; writeController?.abort(); i
       <nav class="detail-tabs" aria-label="作品阅读与评价"><button :aria-pressed="selectedTab === 'report'" @click="selectedTab = 'report'"><BookOpen aria-hidden="true" :size="16" />AI 导读</button><button :aria-pressed="selectedTab === 'reviews'" @click="selectedTab = 'reviews'"><MessageSquare aria-hidden="true" :size="16" />评价与反馈 <span>{{ detail.peerReviews.length }}</span></button></nav>
       <section v-if="selectedTab === 'report'" class="report-area">
         <div v-if="connectionError" class="notice" role="status">{{ connectionError }} <button @click="load()" :disabled="loading">重新读取进度</button></div>
-        <div v-if="activeAnalysis" class="analysis-status" role="status"><Sparkles aria-hidden="true" :size="18" /><span>{{ detail.pendingAnalysis?.status === 'queued' ? '新的导读已排队' : '正在整理新的 AI 导读' }}。现有报告仍可阅读，完成后由教师或作者确认采用。</span><button v-if="detail.pendingAnalysis?.canCancel" :disabled="!!busy" @click="cancelAnalysis">停止本次分析</button></div>
+        <div v-if="activeAnalysis" class="analysis-status" role="status"><BookOpen aria-hidden="true" :size="16" /><span>{{ detail.pendingAnalysis?.status === 'queued' ? '新的导读已排队' : '正在整理新的 AI 导读' }}。现有报告仍可阅读，完成后由教师或作者确认采用。</span><button v-if="detail.pendingAnalysis?.canCancel" :disabled="!!busy" @click="cancelAnalysis">停止本次分析</button></div>
         <div v-else-if="pendingReady && mayAnalyze" class="analysis-ready"><div><Check aria-hidden="true" :size="18" /><strong>新的 AI 导读已生成</strong><p class="muted small">确认采用后，同学看到的导读才会更新。</p></div><div class="actions"><button v-if="detail.pendingAnalysis?.report" @click="previewPending = !previewPending">{{ previewPending ? '返回当前导读' : '预览新导读' }}</button><button class="primary" :disabled="!!busy" @click="adoptAnalysis">采用到本次提交</button></div></div>
         <p v-else-if="mayAnalyze && detail.pendingAnalysis?.status === 'failed'" class="notice">上一次导读未完成{{ detail.pendingAnalysis.code ? `（${detail.pendingAnalysis.code}）` : '' }}。提交与已有评价仍保留，可以重新发起。</p>
         <p v-else-if="mayAnalyze && detail.pendingAnalysis?.status === 'cancelled'" class="notice">上一次导读已停止，提交与现有报告仍保留。</p>
@@ -194,8 +194,8 @@ onUnmounted(() => { disposed = true; readSequence++; writeController?.abort(); i
         <SourceEvidenceReader v-if="report" ref="evidenceReader" :identity="`${submissionId}:${previewPending ? detail.pendingAnalysis?.id : detail.analysis?.id}`" :version-label="`提交 ${submissionId} · 报告 ${previewPending ? detail.pendingAnalysis?.id : detail.analysis?.id}`" :load-source="loadEvidence">
         <SourceProjectReport v-if="report" :key="previewPending ? detail.pendingAnalysis?.id : detail.analysis?.id" :report="report" :project-name="detail.submission.projectName" :indexed-files="coverage?.indexedFiles" :read-files="coverage?.readFiles" @citation="openSource" @file="openFile" @evidence="evidenceReader?.openEvidence($event)" @context-change="evidenceReader?.close(false)" />
         </SourceEvidenceReader>
-        <div v-else class="report-empty"><BookOpen aria-hidden="true" :size="28" /><h3>这份作品还没有共享 AI 导读</h3><p>作品已经提交，可以先阅读项目说明并参与交流。作者或教师生成并确认导读后，可在这里了解核心模块、业务链路和代码依据。</p><button @click="selectedTab = 'reviews'">前往评价与反馈</button></div>
-        <div v-if="mayAnalyze" class="analysis-control"><button :aria-expanded="analysisPanel" :disabled="!!busy || activeAnalysis" @click="analysisPanel = !analysisPanel"><Sparkles aria-hidden="true" :size="16" />{{ report ? '生成新的导读' : '生成 AI 导读' }}</button><p class="muted small">阅读现有报告免费且不会调用模型。生成导读使用发起人的个人模型。</p>
+        <div v-else class="report-empty"><h3>这份作品还没有共享 AI 导读</h3><p>作品已经提交，可以先阅读项目说明并参与交流。作者或教师生成并确认导读后，可在这里了解核心模块、业务链路和代码依据。</p><button @click="selectedTab = 'reviews'">前往评价与反馈</button></div>
+        <div v-if="mayAnalyze" class="analysis-control"><button :aria-expanded="analysisPanel" :disabled="!!busy || activeAnalysis" @click="analysisPanel = !analysisPanel">{{ report ? '生成新的导读' : '生成 AI 导读' }}</button><p class="muted small">阅读现有报告免费且不会调用模型。生成导读使用发起人的个人模型。</p>
           <form v-if="analysisPanel" class="analysis-settings" @submit.prevent="analyze"><div class="section-heading"><div><h3>使用我的模型生成导读</h3><p class="muted small">{{ accountDisplayName(session.user?.name) }} · 调用费用由你的 API Key 所属服务商账户承担。仅静态阅读源码，不运行项目。</p></div><button type="button" @click="modelDialog?.open()" :disabled="!!busy">模型设置</button></div><p v-if="modelError" role="alert">{{ modelError }} <button type="button" @click="refreshModel">重新读取</button></p><p v-else class="muted small">{{ modelConfigured ? `当前模型：${personalModel?.settings?.model} · 快速概览` : '尚未配置个人模型。配置后可生成导读，不影响提交和参与评价。' }}</p><SourceCostControls mode="quick" :available="modelConfigured" :disabled="!!busy" @change="costPolicy = $event" @valid="costValid = $event" /><button class="primary" :disabled="!!busy || !modelConfigured || !costValid">{{ busy || '使用我的模型生成导读' }}</button></form>
         </div>
       </section>
